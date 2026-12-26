@@ -1,0 +1,14 @@
+Write a program in LANGUAGE that builds a red sports car out of small cubes. Everything is in one file, NAME.
+
+The car: a low, wide coupe of your own design, one that somebody would want as a poster. Four round tires with proper wheels, wheel arches, a shaped hood, front and rear lights, windows, mirrors, doors, exhausts, and whatever else gives it character. Several shades for each material. No ground, no text, no real brand.
+
+The grid: 112 cells long (x), 38 high (y) and 52 wide (z), all counted from 0. The nose points to x = 0, the roof to larger y, and the tires stand on y = 0. The car fills most of the grid.
+
+The output: the program writes every cell to standard output as a 32-bit little-endian number, 0xRRGGBB, or 0 for an empty cell. y is the outermost order, then z, then x. That's 885,248 bytes, and nothing else.
+
+How you write it is up to you: functions, types, loops, data. Write the code that you would be glad to show to a colleague who likes LANGUAGE. Use only the standard library, and read no other files at run time.
+
+HELP
+`python3 check.py` builds the program, runs it and draws the car from several sides into preview.png. Look at the picture and improve the car until you like it, with at most five pictures. The last check has to work.
+
+Work only in this folder, change only NAME, and run everything right here in your shell. Answer with one sentence when you're done.
