@@ -15,11 +15,11 @@ The middle value (median) of six cars:
 | Tokens the agent wrote in total | 5,375 | 5,723 | 6,514 |
 | Tokens in the finished program | 2,887 | 3,873 | 3,211 |
 | Lines in the finished program | 204 | 378 | 253 |
-| Time of the whole program | 8.6 ms | 15.2 ms | 272 ms |
+| Time of the whole program | 3.9 ms | 7.5 ms | 142 ms |
 
 - **In total** is everything the agent wrote: the program, corrections, commands, messages and thinking.
 - **The finished program** is counted without blank lines and lines with only a comment, and its tokens with [tiktoken](https://github.com/openai/tiktoken) and `o200k_base`.
-- **The time** goes from the start of a program to its end, on a laptop with an AMD Ryzen AI 9 HX 370 that was busy with other work. Ruby was 4.0.10.
+- **The time** goes from the start of a program to its end, on a laptop with an AMD Ryzen AI 9 HX 370 and no other job running. Ruby was 4.0.10, and its YJIT didn't make it faster.
 
 [cars.csv](cars.csv) has every number for every car, the tokens that each agent read included.
 
@@ -57,8 +57,8 @@ codex exec -m gpt-6.3-astra --effort medium --web-search disabled --no-subagents
 - **The Emery agents had help.** They got a guide of 2,349 tokens, and the others got none. Reading isn't in the total. The guide also says how to write: short forms, whole numbers unless something says otherwise, and `case` for a curve.
 - **The guide knew the task.** Earlier rounds of voxel cars had other rules and aren't in this repository. The guide was improved between them, and one of its examples counts to 112, the length of this grid.
 - **Emery doesn't make Rust faster.** The same code runs at the same speed in both. These Emery programs are faster because their agents wrote them another way. All six Rust programs calculate the whole car in decimal numbers and call `hypot` about once for every voxel. Five of the six Emery programs use decimal numbers almost only for the wheels, and the sixth is the slowest of them. The Rust programs run about twice as many instructions (60 million against 28 million, counted with Valgrind).
-- **The distance to Ruby depends on the computer.** Ruby took 32 times as long as Emery on the laptop of the table, and 20 to 27 times as long on two others. All three were busy.
-- **Ruby's own start is part of its time.** `bench.rb` times an empty Ruby program too. On those two computers, that alone took about half as long as drawing a car.
+- **The distance to Ruby depends on the computer.** On the quiet laptop of the table, Ruby takes 36 times as long as Emery and 19 times as long as Rust. While it was busy with other work, it was 32 times for Emery, and two other busy computers gave 20 to 27 times.
+- **Ruby's own start is part of its time.** `bench.rb` times an empty Ruby program too. That alone takes 61 of the 142 ms, or 43%.
 - **Three of the six Emery agents had a failed build**, with four failed builds in all. None of the others had one.
 - **Lines depend on the formatter.** All six Rust programs went through `rustfmt`, which breaks long lines. Of the others, only one Ruby program went through a formatter.
 - **The agents saw more than the brief.** All 18 also loaded my general instructions for coding agents, which are about my computers. Up to 133 of the tokens that an agent wrote are commands that follow from them.
