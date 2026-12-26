@@ -4,7 +4,7 @@
 
 ![The 18 cars in three rows: six in Emery, six in Rust, six in Ruby](cars.png)
 
-Emery looks like Ruby and compiles to Rust. It isn't released yet, so this repository also has the Rust that it made from the six Emery programs. To check the results, you only need Ruby and Rust.
+[Emery](https://emery-lang.org) looks like Ruby and compiles to Rust. It isn't released yet, so this repository also has the Rust that it made from the six Emery programs. To check the results, you only need Ruby and Rust.
 
 ## Results
 
