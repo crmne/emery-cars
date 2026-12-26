@@ -1,0 +1,214 @@
+require std::io::Write
+
+const CARBON: i32 = 0x141823
+const SHADOW: i32 = 0x080b12
+const RUBY: i32 = 0x920d21
+const SCARLET: i32 = 0xe51624
+const FLARE: i32 = 0xff4140
+
+def square(n: f64) -> f64 = n * n
+
+# Linear interpolation between stations along the chassis.
+def profile(x: f64, stations: &[(f64, f64)]) -> f64
+  for pair in stations.windows(2)
+    a, left = pair[0]
+    b, right = pair[1]
+    return left + (right - left) * (x - a) / (b - a) if x <= b
+  end
+  stations[stations.len() - 1].1
+end
+
+def wheel(dx: f64, dy: f64, r: f64, z: i32) -> i32
+  return 0 if z < 16 || z > 24 || r > 11.55
+  if z < 24
+    return CARBON if r < 8.5
+    return 0 if r > 11.15 && z == 16
+    return SHADOW if z == 18 || z == 21
+    return r > 11.0 ? 0x242631 : 0x191922
+  end
+  return 0 if r > 11.1
+  return 0x171723 if r > 10.3
+  return 0x282936 if r > 9.5
+  return 0x10121a if r > 8.5
+  return dy > 0.0 ? 0xf3f4ff : 0xa2aabe if r > 7.6
+  return 0xffb232 if r < 1.1
+  return 0x42495b if r <= 2.0
+
+  # Five forged spokes taper towards the polished rim.
+  phase = (dy.atan2(dx) * 5.0 - 1.57).cos()
+  limit = (6.7 / r).min(1.7).cos()
+  return dy > dx ? 0xe3e9f2 : 0xaab4c6 if phase >= limit
+  return 0xff7816 if dx > 3.0 && dx < 6.5 && dy.abs() < 3.0
+  return SHADOW if r > 6.4
+  return 0x393e4c if r > 4.8
+  0x292c3b
+end
+
+def canopy(x: f64, y: f64, z: f64) -> i32
+  h = y - 21.0
+  return 0 if h < 0.0
+  side = 20.7 - 0.37 * h - 0.003 * square(x - 58.0) - z
+  front = x - 29.0 - h * 1.29 - 0.012 * square(z)
+  rear = 97.0 - x - h * 1.65 - 0.016 * square(z)
+  crown = 36.9 - 0.005 * square(x - 60.0) - 0.007 * square(z) - y
+  return 0 if side < 0.0 || front < 0.0 || rear < 0.0 || crown < 0.0
+  roof = x >= 51.0 && x <= 69.0 && crown < 1.4
+  pillar = front < 2.6 || rear < 6.0
+  if roof || (side < 3.0 && (pillar || crown < 2.0 || x.between?(51.0, 69.0) && h > 10.0))
+    return FLARE if side < 1.0 && crown < 2.0
+    return side < 1.0 ? 0xc31225 : SCARLET
+  end
+  if side < 1.2 && front >= 2.6 && rear >= 6.0
+    return SHADOW if front < 4.0 || rear < 8.0 || crown < 2.6 || h < 2.0
+    return CARBON if (x + h * 0.22 - 68.0).abs() < 1.2
+    return 0x507491 if (x + h * 1.5).between?(63.0, 68.0)
+    return h > 8.0 ? 0x35526e : 0x1b3047
+  end
+  return RUBY if side < 2.5 && rear < 6.0
+  return CARBON if side < 3.1 || h < 1.0 || crown < 2.2
+  if x > 69.0
+    return 0x39536b if (z - h * 0.35).between?(5.0, 8.0)
+    return h > 8.0 ? 0x273c55 : 0x19293f
+  end
+  return 0x7299b3 if (z + h * 0.58).between?(12.0, 15.0)
+  return 0x527694 if h > 9.0
+  h > 5.0 ? 0x385975 : 0x253d59
+end
+
+def nose(y: i32, z: i32) -> i32
+  if y.between?(6, 12) && z <= 9 + (12 - y) / 2
+    return 0x363843 if y == 7 && z < 10
+    return (z + y) % 3 == 0 ? 0x191d28 : SHADOW
+  end
+  if y.between?(6, 11) && z.between?(15 - (y - 6) / 2, 21)
+    return y == 8 || y == 10 ? 0x383c46 : SHADOW
+  end
+  return RUBY if y <= 6
+  return FLARE if y == 13
+  SCARLET
+end
+
+def tail(y: i32, z: i32) -> i32
+  if y.between?(14, 18)
+    return 0xffb18a if y == 17 && z.between?(11, 21)
+    return 0xff2437 if (y == 16 && z < 22) || (y == 15 && z.between?(14, 20))
+    return 0x780c23 if y == 15 && z < 14
+    return SHADOW
+  end
+  return 0xff3a30 if y == 12 && z.between?(17, 20)
+  return CARBON if y < 8 + z / 6
+  return RUBY if y < 13
+  SCARLET
+end
+
+def paint(x: i32, y: i32, z: i32, edge: f64, top: f64, radius: f64) -> i32
+  if x < 14 && z.between?(12, 22) && y >= 13
+    sweep = x - (z - 12) / 2 - 2
+    if sweep.between?(0, 5) && top < 3.5
+      return 0xffae33 if z == 22
+      return 0xedffff if sweep == 0 || sweep == 1 || z == 21
+      return 0x8ddcff if sweep == 3 && z.between?(15, 20)
+      return CARBON
+    end
+  end
+  return nose(y, z) if x < 8 && top > 0.8
+  return tail(y, z) if x > 104 && top > 0.8
+  if edge < 1.2 && radius < 13.8
+    return y >= 17 ? FLARE : 0xbc1022
+  end
+  if edge < 1.1 && x.between?(35, 76)
+    # Recessed side scoop and the door shut lines.
+    if x >= 65 && x <= 75 && y.between?(8, 18) && x + y / 2 >= 74
+      return RUBY if x + y / 2 == 74 || y == 18
+      return x >= 73 ? SHADOW : 0x4c0a19
+    end
+    return CARBON if x.between?(59, 63) && y == 19
+    return 0x6a0a18 if x == 38 || x == 73 - y / 2 || y == 7 && x.between?(38, 69)
+    return 0xff4841 if y == 9 + (x - 38) / 5 && x < 67
+    return RUBY if y < 9 + (x - 38) / 7
+  end
+  if top < 1.0 && x.between?(15, 26) && z.between?(9, 12)
+    return x % 3 == 0 ? RUBY : CARBON
+  end
+  if top < 1.0 && x.between?(6, 32)
+    crease = z - 7 - x / 5
+    return 0xb81221 if crease == 0
+    return 0xff5950 if crease == 1
+  end
+  if top < 1.0 && x.between?(95, 102) && z < 13
+    return x % 2 == 0 ? 0x36212c : CARBON
+  end
+  return 0xff3432 if top < 1.0 && z > 15
+  return FLARE if edge < 1.5 && top < 2.5
+  return 0xff282b if top < 1.0
+  return 0xf4212a if y >= 19
+  return SCARLET if y >= 14
+  return 0xc40e21 if y >= 9
+  RUBY
+end
+
+# z is the distance from the centre seam, in whole cells.
+def car(x: i32, y: i32, z: i32) -> i32
+  u = x.to_f
+  v = y.to_f
+  w = z.to_f
+  dx = x < 55 ? u - 22.0 : u - 89.0
+  dy = v - 11.0
+  r = (square(dx) + square(dy)).sqrt()
+  return wheel(dx, dy, r, z) if z >= 15 && (r < 12.6 || dy < 0.0 && dx.abs() < 12.5)
+  return 0 if y < 3
+
+  if x.between?(41, 46) && z >= 21 && y.between?(23, 25)
+    return CARBON if y == 23 || x == 46
+    return y == 25 ? FLARE : SCARLET
+  end
+  return CARBON if x.between?(42, 43) && y.between?(21, 23) && z.between?(18, 22)
+
+  # Sweep the ends of the ducktail forward with the rear quarters.
+  lip = x + z * z / 125
+  if lip.between?(104, 110) && z <= 21
+    return FLARE if y == 23 && lip >= 108
+    return SCARLET if y == 22 && lip >= 106
+    return SCARLET if y == 21 && lip <= 109
+  end
+
+  if x >= 106 && y <= 10
+    pipe = square(w - 16.0) + square(v - 7.0)
+    return 0 if x > 109
+    return SHADOW if pipe <= 2.0
+    return y > 7 ? 0xe4eafb : 0x808594 if pipe <= 5.0
+    return CARBON if z <= 11 && z % 5 == 1 && x <= 109 && y >= 3
+  end
+
+  width = profile(u, &[(0.0,19.0), (7.0,23.5), (18.0,25.5), (27.0,25.5),
+                       (43.0,22.9), (57.0,22.6), (81.0,25.6), (97.0,25.6), (111.0,20.0)])
+  edge = width - w - 0.055 * (16.0 - v).max(0.0)
+  start = 1.0 + 0.009 * square(w) + 0.25 * (10.0 - v).max(0.0)
+  finish = 110.0 - 0.009 * square(w) - 0.3 * (12.0 - v).max(0.0)
+  if y <= 4
+    return 0 if u < start - 3.5 || u > finish - 1.0 || w > width + 0.3
+    return y == 4 ? 0x313442 : CARBON
+  end
+  return 0 if edge < 0.0 || u < start || u > finish
+
+  deck = profile(u, &[(0.0,14.0), (10.0,17.8), (31.0,21.0), (55.0,21.5),
+                      (74.0,22.0), (93.0,23.0), (104.0,21.0), (111.0,22.6)])
+  shoulder = (1.0 - square((w - 19.0) / 9.0)).max(0.0)
+  hump = (1.0 - square(dx / 20.0)).max(0.0)
+  height = deck + shoulder * hump * (x < 55 ? 6.2 : 3.4) - 0.24 * square((2.5 - edge).max(0.0))
+  return canopy(u, v, w) if v > height
+  paint(x, y, z, edge, height - v, r)
+end
+
+def main -> Result<(), std::io::Error>
+  mut pixels = Vec.new
+  for y in 0...38
+    for z in 0...52
+      for x in 0...112
+        color = car(x, y, z < 26 ? 25 - z : z - 26)
+        pixels.extend_from_slice(&color.to_le_bytes())
+      end
+    end
+  end
+  std::io::stdout().write_all(&pixels)
+end
