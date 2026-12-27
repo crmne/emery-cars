@@ -3,7 +3,7 @@
 # Draws the voxel cars with nothing but Ruby. Run bench.rb first, it leaves the
 # output of every program in build/.
 #
-#   ruby draw.rb                               all 18 cars, in cars.png
+#   ruby draw.rb                               all 30 cars, in cars.png
 #   ruby draw.rb build/emery1.bin emery1.png   one car, twice as large
 require "zlib"
 
@@ -18,6 +18,8 @@ FRONT = (0..3).flat_map { |a| (0..4).map { |d| [a, d + 2 + a / 2] } }
 SIDE = FRONT.map { |a, d| [7 - a, d] }
 
 LETTERS = {
+  "A" => %w[01110 10001 10001 11111 10001 10001 10001], "D" => %w[11110 10001 10001 10001 10001 10001 11110],
+  "L" => %w[10000 10000 10000 10000 10000 10000 11111], "O" => %w[01110 10001 10001 10001 10001 10001 01110],
   "B" => %w[11110 10001 10001 11110 10001 10001 11110], "E" => %w[11111 10000 10000 11110 10000 10000 11111],
   "M" => %w[10001 11011 10101 10101 10001 10001 10001], "R" => %w[11110 10001 10001 11110 10100 10010 10001],
   "S" => %w[01111 10000 10000 01110 00001 00001 11110], "T" => %w[11111 00100 00100 00100 00100 00100 00100],
@@ -108,13 +110,14 @@ if ARGV.size == 2
 else
   Dir.chdir(__dir__)
   sheet = nil
-  %w[emery rust ruby].each_with_index do |language, row|
+  languages = %w[emery rust rattle blood ruby]
+  languages.each_with_index do |language, row|
     6.times do |column|
       car = Picture.car(grid("build/#{language}#{column + 1}.bin")).half
-      sheet ||= Picture.new(car.width * 6 + 40, (car.height + 20) * 3 + 20)
+      sheet ||= Picture.new(car.width * 6 + 40, (car.height + 20) * languages.size + 20)
       sheet.paste(car, 20 + column * car.width, 20 + row * (car.height + 20))
     end
-    sheet.write_word(language.upcase, 24, 24 + row * (sheet.height - 20) / 3, 4)
+    sheet.write_word(language.upcase, 24, 24 + row * (sheet.height - 20) / languages.size, 4)
   end
   sheet.save("cars.png")
 end

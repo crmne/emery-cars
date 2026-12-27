@@ -1,0 +1,336 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+
+type Color = u32;
+const BLACK: Color = 0x090e18;
+const CARBON: Color = 0x1d2531;
+const RUBY: Color = 0x940d20;
+const SCARLET: Color = 0xe71925;
+const FLAME: Color = 0xff3830;
+
+// Stations along the chassis. Interpolate between successive sections.
+fn profile(x: f64, stations: &[(f64, f64)]) -> f64 {
+    for pair in stations.windows(2) {
+        let (a, h) = pair[0];
+        let (b, k) = pair[1];
+        if x <= b {
+            return h + (k - h) * (x - a) / (b - a);
+        }
+    }
+    stations[stations.len() - 1].1
+}
+
+fn wheel(dx: f64, dy: f64, r: f64, z: f64) -> Color {
+    if z < 15.0 || z > 24.5 || r > 10.7 {
+        return 0;
+    }
+    if r > 7.8 || z < 21.0 {
+        if r > 10.2 && z > 24.0 {
+            return 0;
+        }
+        if z == 24.5 {
+            return if r < 8.6 { 0x10121a } else { 0x272934 };
+        }
+        let tread = (dx.atan2(dy) * 14.0 + z).sin();
+        return if tread > 0.6 { 0x242530 } else { 0x141720 };
+    }
+
+    // Polished lip, swept spokes, and a recessed rotor with a gold caliper.
+    if r > 7.1 {
+        return 0xc3cfda;
+    }
+    if r < 1.5 {
+        return if r < 0.5 { FLAME } else { 0x536076 };
+    }
+    let spoke = (dx.atan2(dy) * 5.0 - r * 0.23).cos();
+    if spoke > 0.66 || r < 2.4 {
+        return if spoke > 0.85 { 0xf1f5fa } else { 0x93a4ba };
+    }
+    if z > 23.0 {
+        return 0;
+    }
+    if dx >= 3.0 && dy.abs() <= 2.0 {
+        return 0xff9d19;
+    }
+    if r > 5.7 { BLACK } else { 0x394252 }
+}
+
+// Heights of the centerline and the fender crowns are independent.
+fn deck(x: f64, z: f64) -> f64 {
+    let center = profile(
+        x,
+        &[
+            (0.0, 13.2),
+            (9.0, 16.0),
+            (32.0, 20.6),
+            (64.0, 21.5),
+            (91.0, 22.0),
+            (104.0, 21.2),
+            (111.0, 22.7),
+        ],
+    );
+    let crown = profile(
+        x,
+        &[
+            (0.0, 13.0),
+            (11.0, 19.5),
+            (18.0, 23.0),
+            (24.0, 23.8),
+            (31.0, 23.0),
+            (44.0, 20.9),
+            (57.0, 21.1),
+            (76.0, 23.7),
+            (88.0, 25.0),
+            (101.0, 23.0),
+            (111.0, 22.5),
+        ],
+    );
+    let ridge = 9.0 + 0.14 * x.min(40.0);
+    let blend = ((z - ridge) / (19.8 - ridge)).clamp(0.0, 1.0);
+    center + (crown - center) * blend - 0.16 * (z - 20.0).max(0.0).powi(2)
+}
+
+fn canopy(x: f64, y: f64, z: f64) -> Color {
+    let h = y - 20.0;
+    if h < 0.0 || h > 13.0 {
+        return 0;
+    }
+    let front = 31.0 + h * 1.44 + 0.018 * z * z;
+    let back = 98.0 - h * 2.05 - 0.011 * z * z;
+    let side = 19.8 - h * 0.39 - 0.006 * (x - 57.0).powi(2);
+    let roof = 33.65 - 0.005 * z * z - 0.011 * (x - 60.0).powi(2);
+    if x < front || x > back || z > side || y > roof {
+        return 0;
+    }
+
+    let edge = side - z;
+    let a = x - front;
+    let c = back - x;
+    if h >= 12.0 || (y > roof - 1.1 && h >= 11.0) {
+        return if edge < 1.6 { FLAME } else { SCARLET };
+    }
+    if edge < 1.8 && (a < 3.0 || c < 6.0 || y > roof - 2.0) {
+        return if c < 6.0 { SCARLET } else { FLAME };
+    }
+    if edge < 1.0 {
+        if h < 2.0 || a < 4.0 || c < 8.0 || (x - 65.0 - 0.45 * h).abs() < 1.0 {
+            return BLACK;
+        }
+        let glint = x + h * 1.2;
+        return if glint < 60.0 {
+            0x385771
+        } else if glint < 64.0 {
+            0x527993
+        } else if glint < 76.0 {
+            0x21384e
+        } else {
+            0x132235
+        };
+    }
+    if edge < 2.2 || h < 1.0 {
+        return BLACK;
+    }
+    if c < a {
+        if h < 10.0 && h % 2.0 == 0.0 {
+            return CARBON;
+        }
+        return 0x101c2a;
+    }
+    let reflection = h + z * 0.26;
+    if reflection > 12.0 {
+        0x537893
+    } else if reflection > 10.0 {
+        0x3e627e
+    } else if reflection > 5.0 {
+        0x25445e
+    } else {
+        0x162a40
+    }
+}
+
+fn nose(x: f64, y: f64, z: f64, top: f64) -> Option<Color> {
+    // Swept lamp recesses follow the rising wings.
+    let sweep = x - 0.018 * z * z;
+    if z >= 12.0 && z < 21.0 && sweep >= 1.1 && sweep <= 7.8 && y > top - 3.7 {
+        if y < top - 2.0 {
+            return Some(BLACK);
+        }
+        if sweep < 2.6 || z > 20.0 {
+            return Some(0xe5ffff);
+        }
+        if sweep < 3.4 {
+            return Some(0x86dfff);
+        }
+        if sweep < 6.8 && (z as i32 % 3 == 0) {
+            return Some(0xc2eaff);
+        }
+        return Some(BLACK);
+    }
+    if y >= 6.0 && y <= 11.0 {
+        if z < 9.0 + (11.0 - y) * 0.58 {
+            if sweep < 3.0 {
+                return Some(0);
+            }
+            return Some(if y % 2.0 == 0.0 { CARBON } else { BLACK });
+        }
+        if z > 14.0 - (y - 6.0) * 0.45 && z < 20.0 {
+            return Some(if y == 8.0 || y == 10.0 { 0x323d4a } else { BLACK });
+        }
+    }
+    None
+}
+
+fn tail(y: f64, z: f64) -> Color {
+    if y >= 15.0 && y <= 19.0 {
+        if y == 18.0 || (y == 16.0 && z > 10.0 && z < 21.0) {
+            return if z > 8.0 { 0xff7660 } else { 0xff1434 };
+        }
+        return BLACK;
+    }
+    if y <= 10.0 && z < 20.0 {
+        return if z as i32 % 4 == 1 && y < 8.0 { 0x404853 } else { BLACK };
+    }
+    0
+}
+
+// z measures distance from the center plane, halfway between the two middle cells.
+fn car(x: f64, y: f64, z: f64) -> Color {
+    let dx = x - if x < 55.0 { 23.0 } else { 88.0 };
+    let dy = y - 10.0;
+    let r = dx.hypot(dy);
+    if z >= 15.0 && r < 11.8 {
+        return wheel(dx, dy, r, z);
+    }
+    if y < 3.0 {
+        return 0;
+    }
+
+    // Stalks and two-tone mirror shells.
+    if (42.0..=45.0).contains(&x) && y == 23.0 && z >= 17.0 && z <= 23.0 {
+        return BLACK;
+    }
+    if (x - 43.0).powi(2) + (y - 24.5).powi(2) * 2.0 + (z - 23.0).powi(2) * 0.5 < 5.0 {
+        return if x >= 44.0 {
+            0x7291a5
+        } else if y < 24.0 {
+            BLACK
+        } else {
+            FLAME
+        };
+    }
+
+    // A kicked-up trailing edge with an exposed carbon cap.
+    let trailing = 111.0 - 0.011 * z * z;
+    if z < 22.0 && x <= trailing && x > trailing - 4.0 && y >= 21.0 && y <= 24.0 {
+        if y == 24.0 {
+            return if x > trailing - 2.0 { CARBON } else { 0 };
+        }
+        return if y == 23.0 { FLAME } else { SCARLET };
+    }
+
+    if x > 103.0 && x <= 111.0 - (z - 10.0) * 0.22 {
+        let pipe = ((z - 15.5).abs() - 2.0).hypot(y - 8.0);
+        if pipe <= 1.8 {
+            return if pipe < 0.95 { BLACK } else { 0xb5bfcc };
+        }
+    }
+    let top = deck(x, z);
+    if y > top {
+        return canopy(x, y, z);
+    }
+    let lip = y <= 4.0;
+    let inset = if lip { 0.0 } else { 1.2 };
+    if x < inset + 0.018 * z * z
+        || x > 111.0 - 0.014 * (z - 5.0).max(0.0).powi(2) - (9.0 - y).max(0.0) * 0.55
+    {
+        return 0;
+    }
+    let shoulder = profile(
+        x,
+        &[
+            (0.0, 20.0),
+            (14.0, 24.5),
+            (25.0, 25.0),
+            (42.0, 22.8),
+            (57.0, 22.3),
+            (83.0, 25.4),
+            (95.0, 25.0),
+            (111.0, 21.8),
+        ],
+    );
+    let waist = (y - 16.0).abs() * 0.14;
+    let width = if lip { shoulder } else { shoulder - waist };
+    if z > width {
+        return 0;
+    }
+    if lip {
+        return if y == 4.0 { CARBON } else { BLACK };
+    }
+    if x < 16.0 {
+        if let Some(color) = nose(x, y, z, top) {
+            return color;
+        }
+    }
+    if x > 101.0 {
+        let fascia = tail(y, z);
+        if fascia != 0 {
+            return fascia;
+        }
+    }
+    if z > 19.0 && r < 13.0 {
+        return FLAME;
+    }
+    if z > width - 3.1 && x > 34.0 && x < 77.0 {
+        let scoop = x + (y - 10.0) * 1.45;
+        if x < 75.0 && scoop > 71.0 && y < 19.0 {
+            if scoop > 73.0 && z > width - 1.7 {
+                return 0;
+            }
+            return if scoop < 73.0 { RUBY } else { BLACK };
+        }
+        if (x - 39.0 - (16.0 - y).max(0.0) * 0.45).abs() < 0.6
+            || (scoop - 69.0).abs() < 0.6
+            || (y == 7.0 && x >= 43.0 && scoop < 69.0)
+        {
+            return RUBY;
+        }
+        if y == 18.0 && x >= 53.0 && x <= 57.0 {
+            return CARBON;
+        }
+        if y == 16.0 {
+            return FLAME;
+        }
+    }
+    if y > top - 1.0 && x < 34.0 {
+        if (z - 8.0 - x * 0.15).abs() < 0.6 {
+            return FLAME;
+        }
+        if x > 12.0 + z && x < 23.0 + z * 0.6 && z > 3.0 && z < 9.0 {
+            return if x % 3.0 == 0.0 { CARBON } else { BLACK };
+        }
+    }
+    if y <= 6.0 {
+        RUBY
+    } else if y < 13.0 {
+        0xc10d21
+    } else if y > top - 1.0 && z > 18.0 {
+        FLAME
+    } else {
+        SCARLET
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut out = Vec::with_capacity(112 * 38 * 52 * 4);
+    for y in 0..38 {
+        for z in 0..52 {
+            let lateral = (z as f64 - 25.5).abs();
+            for x in 0..112 {
+                let color = car(x as f64, y as f64, lateral);
+                out.extend_from_slice(&color.to_le_bytes());
+            }
+        }
+    }
+    io::stdout().write_all(&out)
+}

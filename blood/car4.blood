@@ -1,0 +1,313 @@
+namespace car
+
+const CARBON: u32 = 0x191c26
+const EDGE: u32 = 0x383d49
+const VOID: u32 = 0x090c15
+const RUBBER: u32 = 0x20212a
+const WINE: u32 = 0x710e20
+const RUBY: u32 = 0xb0091c
+const RED: u32 = 0xe11121
+const SCARLET: u32 = 0xfa2530
+const GLINT: u32 = 0xff5550
+
+// Stations along the spine. Heights describe the centerline and the
+// outer ridge independently so the fenders can rise above the hood.
+@derive(Copy)
+struct Section {
+    width: i32
+    deck: i32
+    ridge: i32
+}
+
+fn blend(a: i32, b: i32, t: i32, span: i32) -> i32 {
+    (a * (span - t) + b * t + span / 2) / span
+}
+
+const LINES: [(i32, i32, i32, i32); 15] = [
+    (0, 15, 13, 13), (3, 21, 14, 15), (8, 24, 15, 18),
+    (15, 24, 17, 24), (22, 24, 18, 26), (29, 24, 19, 25),
+    (37, 23, 21, 22), (49, 22, 21, 21), (60, 22, 21, 22),
+    (73, 24, 21, 24), (86, 25, 22, 26), (94, 25, 22, 25),
+    (103, 24, 22, 23), (108, 22, 23, 23), (111, 17, 23, 23)
+]
+
+fn section(x: i32) -> Section {
+    let i: u64 = 1
+    while LINES[i].0 < x { i += 1 }
+    let (a, w, h, r) = LINES[i - 1]
+    let (b, v, k, s) = LINES[i]
+    Section {
+        width: blend(w, v, x - a, b - a),
+        deck: blend(h, k, x - a, b - a),
+        ridge: blend(r, s, x - a, b - a)
+    }
+}
+
+// The wheel face is recessed one cube behind the rolled rim.
+fn wheel(dx: i32, dy: i32, d: i32, r2: i32) -> u32 {
+    if d < 16 || d > 24 || r2 > 132 { return 0 }
+    if r2 >= 75 {
+        if r2 > 116 && (d == 24 || d == 16) { return 0 }
+        if d == 24 {
+            if r2 < 93 { return 0x383942 }
+            if r2 > 107 { return 0x161821 }
+            return RUBBER
+        }
+        if d == 18 || d == 22 { return 0x10121a }
+        return RUBBER
+    }
+    if r2 >= 62 {
+        if d == 24 { return if dy >= 0 { 0xffdf99 } else { 0xbb8045 } }
+        return 0x4a3531
+    }
+    if r2 <= 5 {
+        if r2 <= 1 { return if r2 == 0 { 0xffcf73 } else { CARBON } }
+        return 0xe6a24d
+    }
+    if d == 24 { return 0 }
+    // Split each of five spokes as it meets the rim.
+    let angle = dx.to_f64().atan2(dy.to_f64())
+    let ray = (angle * 5.0).cos()
+    if d == 23 && (ray > 0.66 || (r2 > 23 && ray > 0.05)) {
+        if ray > 0.87 && r2 > 25 { return 0 }
+        return if ray > 0.48 { 0xffd584 } else { 0xe39c4b }
+    }
+    if d == 23 { return 0 }
+    if dx >= 4 && dy.abs() <= 3 { return if dx == 4 { SCARLET } else { RUBY } }
+    if d == 22 { return 0 }
+    if r2 > 47 { return VOID }
+    if r2 > 27 && (dx + dy) % 3 == 0 { return CARBON }
+    if r2 > 14 { return 0x50515c }
+    0x393844
+}
+
+fn glass(x: i32, y: i32, d: i32) -> u32 {
+    let streak = x + d / 2 - y
+    if y <= 23 { return 0x112036 }
+    if streak == 35 || streak == 38 || streak == 39 { return 0x4c7992 }
+    if y >= 31 { return 0x56869f }
+    if y >= 29 { return 0x335975 }
+    if y >= 26 { return 0x223d57 }
+    0x192c43
+}
+
+// Slice the canopy horizontally. The curved ends follow the sweep
+// of the windshield and the rear quarter windows.
+fn canopy(x: i32, y: i32, d: i32) -> u32 {
+    if y < 21 || y > 34 { return 0 }
+    let t = y - 21
+    let front = 31 + (t * 3) / 2 + d * d / 48
+    let back = 89 - t * 3 / 2 - d * d / 42
+    let side = 20 - (t + 1) / 3
+    if x < front || x > back || d > side { return 0 }
+    if y == 34 && (d > 13 || x < 54 + d / 4 || x > 66 - d / 5) { return 0 }
+    if y >= 33 {
+        if d == side || x == front { return GLINT }
+        return SCARLET
+    }
+    if d >= side - 1 {
+        if x <= front + 1 || x >= back - 2 || y == 32 { return RED }
+        if x == front + 2 || x == back - 3 || y <= 22 || y == 31 { return VOID }
+        if x == 65 || x == 66 { return CARBON }
+        return glass(x, y, d)
+    }
+    if d == side - 2 || y == 21 || y == 32 { return CARBON }
+    if x >= back - 2 && y < 28 { return CARBON }
+    if x <= front + 2 {
+        let stripe = d - t / 2
+        if stripe == 8 || stripe == 10 || stripe == 11 { return 0x537f99 }
+    }
+    glass(x, y, d)
+}
+
+fn mirror(x: i32, y: i32, d: i32) -> u32 {
+    if x < 40 || x > 45 || y < 23 || y > 26 { return 0 }
+    if x >= 42 && x <= 43 && d >= 19 && d <= 23 && y <= 24 { return CARBON }
+    if d < 22 || y < 24 || (d == 25 && (x == 40 || x == 45)) { return 0 }
+    if y == 24 { return CARBON }
+    if x == 45 { return 0x95bdcb }
+    if y == 26 { return SCARLET }
+    RED
+}
+
+fn nose(x: i32, y: i32, d: i32) -> u32 {
+    if y <= 5 { return if y == 5 { EDGE } else { CARBON } }
+    if y == 6 { return RUBY }
+    let lip = 7 + (y - 7) / 2
+    if d < lip {
+        if x < 2 { return 0 }
+        if y == 7 || y == 10 { return 0x252631 }
+        return VOID
+    }
+    if d == lip { return RUBY }
+    if d >= lip + 4 && d <= 20 {
+        if x < 4 { return 0 }
+        if y == 8 || y == 10 { return EDGE }
+        return VOID
+    }
+    RED
+}
+
+fn tail(x: i32, y: i32, d: i32) -> u32 {
+    let pipe = std.num.min((d - 10).abs(), (d - 15).abs())
+    let bore = pipe * pipe + (y - 9) * (y - 9)
+    if bore <= 5 {
+        if bore <= 2 { return VOID }
+        return if y >= 9 { 0xe7edf1 } else { 0x939bad }
+    }
+    if y <= 10 {
+        if d <= 6 && d % 5 == 0 { return EDGE }
+        if x >= 110 && d <= 7 { return 0 }
+        if y == 10 { return 0x313440 }
+        return CARBON
+    }
+    if y >= 15 && y <= 20 {
+        if x >= 110 { return 0 }
+        if d >= 3 && d <= 21 {
+            if y == 19 { return 0xff8865 }
+            if y == 17 && d >= 10 { return 0xff3429 }
+            if y == 18 && (d == 21 || d == 10) { return 0xff8871 }
+            if y == 18 { return 0x710619 }
+        }
+        return VOID
+    }
+    if y == 21 { return WINE }
+    RED
+}
+
+fn surface(s: Section, d: i32) -> i32 {
+    let rise = std.num.clamp(d - 9, 0, 7)
+    let roll = std.num.max(0, d - s.width + 2)
+    blend(s.deck, s.ridge, rise, 7) - roll
+}
+
+fn bonnet(x: i32, y: i32, d: i32, top: i32) -> u32 {
+    // Swept lamps with two strips of ice-blue running lights.
+    let sweep = x - (d - 12) / 2
+    if d >= 12 && d <= 21 && sweep >= 1 && sweep <= 6 && y >= top - 2 {
+        if d == 21 && sweep >= 4 { return 0xff951d }
+        if d >= 13 && d <= 20 {
+            if sweep == 2 || sweep == 4 { return 0xedffff }
+            if sweep == 3 { return 0x7ccbea }
+        }
+        return 0x172439
+    }
+    if y == top {
+        if d == 9 + x / 7 && x >= 6 { return GLINT }
+        if d == 8 + x / 7 && x >= 6 { return RUBY }
+        if x >= 16 && x <= 26 && d >= 4 && d <= 8 && x + d >= 22 {
+            if x % 3 == 0 { return EDGE }
+            return CARBON
+        }
+    }
+    0
+}
+
+fn flank(x: i32, y: i32) -> u32 {
+    if y <= 5 { return if y == 5 { EDGE } else { CARBON } }
+    if y == 6 { return SCARLET }
+    let cut = 65 + (y - 14) / 2
+    if y >= 8 && y <= 19 {
+        if x == 38 + (14 - y) / 4 || x == cut { return WINE }
+        if y == 8 && x >= 40 && x < cut { return WINE }
+        if x > cut && x <= 73 && y >= 10 && y <= 18 {
+            if x == cut + 1 || y == 10 || x == 73 { return EDGE }
+            if x == 71 || x == 69 { return CARBON }
+            return VOID
+        }
+        if x >= 59 && x <= 64 && y == 18 { return if x == 59 { WINE } else { CARBON } }
+    }
+    if y >= 20 { return SCARLET }
+    if y == 19 { return GLINT }
+    if y < 9 { return RUBY }
+    if y < 13 + (x - 45) / 7 { return 0xac081c }
+    RED
+}
+
+fn body(x: i32, y: i32, d: i32, s: Section, r2: i32) -> u32 {
+    // Kick up the trailing edge into a shallow ducktail.
+    if x >= 106 && d <= 22 && y >= 23 && y <= 25 {
+        if d == 22 && x >= 107 { return RED }
+        if y == 25 && x >= 108 { return if x == 108 { EDGE } else { CARBON } }
+        if y == 24 && x >= 107 && d <= 20 { return RUBY }
+        if y == 23 && d <= 19 { return SCARLET }
+    }
+    if y < 4 { return 0 }
+    if x >= 35 && x <= 75 && y <= 6 && d == s.width + 1 {
+        return if y == 6 { RED } else { CARBON }
+    }
+    if d > s.width { return 0 }
+    if x >= 40 && x <= 72 && y >= 9 && y <= 15 && d == s.width { return 0 }
+    if x >= 66 && x <= 72 && y >= 11 && y <= 17 && d > s.width - 2 && x > 66 + (y - 14) / 2 { return 0 }
+    if x >= 101 && y < 6 && d % 5 != 0 { return 0 }
+    let top = surface(s, d)
+    // Keep the wheel well liner under the crown of the fender.
+    if d == 15 && r2 < 156 && y < top { return VOID }
+    if d == 18 && r2 > 132 && r2 < 151 && y < top { return VOID }
+    if y > top { return 0 }
+    if d > 15 && r2 < 151 { return 0 }
+    if d >= s.width - 1 && r2 < 177 {
+        return if y > 13 { GLINT } else { RUBY }
+    }
+    if x <= 9 && y <= 11 { return nose(x, y, d) }
+    if x >= 104 && y <= 21 { return tail(x, y, d) }
+    if x <= 33 {
+        let trim = bonnet(x, y, d, top)
+        if trim != 0 { return trim }
+    }
+    if x >= 85 && x <= 101 && d <= 12 && y == top {
+        if d == 12 || x == 101 { return WINE }
+        if x % 3 == 0 { return EDGE }
+        if d == 8 || d == 9 { return RUBY }
+        if d == 6 { return 0x777e89 }
+        return VOID
+    }
+    if x >= 37 && x <= 74 && d >= 20 && y < top {
+        return flank(x, y)
+    }
+    if y <= 5 { return CARBON }
+    if y <= 8 { return RUBY }
+    if y == top {
+        if d == s.width - 2 { return GLINT }
+        if d >= s.width - 1 { return RED }
+        return SCARLET
+    }
+    if y >= top - 2 { return RED }
+    if y < 14 { return 0xc5091d }
+    RED
+}
+
+fn cell(x: i32, y: i32, d: i32) -> u32 {
+    let dx = if x < 55 { x - 23 } else { x - 87 }
+    let dy = y - 11
+    let r2 = dx * dx + dy * dy
+    let tire = wheel(dx, dy, d, r2)
+    if tire != 0 { return tire }
+    let cap = mirror(x, y, d)
+    if cap != 0 { return cap }
+    let roof = canopy(x, y, d)
+    if roof != 0 { return roof }
+    body(x, y, d, section(x), r2)
+}
+
+fn write_grid() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(112 * 38 * 52 * 4)
+    for y in 0..38i32 {
+        for z in 0..52i32 {
+            let d = if z < 26 { 25 - z } else { z - 26 }
+            for x in 0..112i32 {
+                out.push_u32_le(cell(x, y, d))
+            }
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        write_grid()?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

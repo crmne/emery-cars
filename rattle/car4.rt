@@ -1,0 +1,393 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+
+type Color = u32;
+const INK: Color = 0x0b101b;
+const CARBON: Color = 0x242936;
+const RUBY: Color = 0x980b21;
+const RED: Color = 0xe51324;
+const FLAME: Color = 0xfb292c;
+const GLINT: Color = 0xff5142;
+const LED: Color = 0xeaffff;
+
+fn profile(x: f64, stations: &[(f64, f64)]) -> f64 {
+    for pair in stations.windows(2) {
+        let (a, low) = pair[0];
+        let (b, high) = pair[1];
+        if x <= b {
+            return low + (high - low) * (x - a) / (b - a);
+        }
+    }
+    stations[stations.len() - 1].1
+}
+
+// The machined faces sit one step inside the tire sidewall.
+fn wheel(dx: i32, dy: i32, d: i32, r: f64) -> Color {
+    if d < 16 || r > 11.46 {
+        return 0;
+    }
+    if r > 8.5 {
+        if d == 25 && (r > 10.85 || r < 9.0) {
+            return 0;
+        }
+        if r > 10.85 {
+            return if d == 18 || d == 22 { INK } else { 0x20232b };
+        }
+        return if r < 9.8 { 0x30333e } else { 0x171922 };
+    }
+    if d == 25 {
+        return 0;
+    }
+    if r > 7.45 {
+        return if dy >= 0 { 0xf3f6ff } else { 0x8b96a9 };
+    }
+    if r <= 1.0 {
+        return 0xffb128;
+    }
+    if r <= 2.3 {
+        return 0x576275;
+    }
+    let angle = (dx as f64).atan2(dy as f64);
+    let spoke = (angle * 5.0).cos();
+    if spoke > 0.6 {
+        return if spoke > 0.88 { 0xdce5ef } else { 0xb3bdcc };
+    }
+    if d >= 23 {
+        return 0;
+    }
+    if dx > 3 && dy.abs() <= 3 {
+        return FLAME;
+    }
+    if r < 6.3 { 0x343946 } else { INK }
+}
+
+fn canopy(x: f64, y: i32, d: f64) -> Color {
+    let h = y as f64 - 21.0;
+    let front = x - (32.0 + 1.52 * h + 0.016 * d * d);
+    let back = 99.0 - 1.94 * h - 0.019 * d * d - x;
+    let edge = 20.7 - 0.34 * h - 0.004 * (x - 62.0).powi(2) - d;
+    let crown = 35.8 - 0.006 * (x - 62.0).powi(2) - 0.004 * d * d;
+    if front < 0.0 || back < 0.0 || edge < 0.0 || y as f64 > crown {
+        return 0;
+    }
+    if y >= 34 || y as f64 > crown - 1.0 {
+        return if d > 12.0 { GLINT } else { FLAME };
+    }
+
+    // Wrap the windscreen around the corners, leaving a painted A pillar.
+    let pillar = front - 1.5 * edge;
+    let sail = back - 2.0 * edge;
+    if d >= 13.0 && (pillar.abs() < 1.8 || (sail > -2.0 && sail < 7.0)) {
+        return if edge < 1.0 { RED } else { FLAME };
+    }
+    if d >= 13.0 && pillar > 0.0 && sail > 0.0 {
+        if (x + h * 0.18 - 69.0).abs() < 1.1 || y <= 22 {
+            return INK;
+        }
+        if pillar < 3.5 || sail < 9.0 || y >= 33 {
+            return 0x121c2c;
+        }
+        let reflection = x + h * 0.65;
+        if reflection > 59.0 && reflection < 63.0 {
+            return 0x41647b;
+        }
+        return if y > 28 { 0x2d485e } else { 0x182c40 };
+    }
+    if y <= 22 || d > 17.0 || y >= 33 {
+        return 0x101c2a;
+    }
+    if x > 64.0 {
+        return if y % 3 == 0 { 0x26374a } else { 0x172636 };
+    }
+    if d + h * 0.6 > 19.0 {
+        return 0x51758b;
+    }
+    if y >= 30 {
+        0x395c75
+    } else if y >= 26 {
+        0x29465e
+    } else {
+        0x1b3046
+    }
+}
+
+fn mirror(x: i32, y: i32, d: i32) -> Color {
+    if (43..=45).contains(&x) && y == 23 && (19..=23).contains(&d) {
+        return INK;
+    }
+    if (42..=46).contains(&x) && (24..=26).contains(&y) && d >= 21 {
+        if d == 25 && (x == 42 || y == 26) {
+            return 0;
+        }
+        if x == 46 {
+            return if y == 25 && d > 21 { 0x89b4c8 } else { INK };
+        }
+        return if y == 24 {
+            CARBON
+        } else if y == 26 {
+            GLINT
+        } else {
+            RED
+        };
+    }
+    0
+}
+
+fn nose(x: i32, y: i32, d: i32, top: i32) -> Color {
+    let inset = (d * d / 95) + (y - 10).max(0) / 3;
+    if x < inset {
+        return 0;
+    }
+    if y <= 5 {
+        return if y == 5 && d > 13 { RED } else { CARBON };
+    }
+    if x == inset {
+        return 0;
+    }
+    if y <= 12 && y >= 6 && d <= 13 - (y - 7).abs() / 2 {
+        if x < inset + 3 {
+            return 0;
+        }
+        return if y % 2 == 0 && d % 3 != 0 { CARBON } else { INK };
+    }
+    if (7..=12).contains(&y) && d >= 15 && d <= 21 {
+        if x == inset + 1 {
+            return 0;
+        }
+        return if y == 9 || y == 11 { 0x363948 } else { INK };
+    }
+    let sweep = x - (d - 13).max(0) / 2;
+    if d >= 12 && d <= 22 && sweep <= 7 && (y >= top - 2 || y >= 14 && sweep <= 4) {
+        if d == 22 || d == 12 {
+            return INK;
+        }
+        if sweep <= 4 && y >= 15 || d == 21 && y == top {
+            return LED;
+        }
+        if sweep == 6 && y == top {
+            return 0x99dbfc;
+        }
+        return 0x202737;
+    }
+    if y <= 7 {
+        RUBY
+    } else if y >= top - 1 {
+        FLAME
+    } else {
+        RED
+    }
+}
+
+fn tail(x: i32, y: i32, d: i32, top: i32) -> Color {
+    let end = 111 - d * d / 115;
+    if x > end {
+        return 0;
+    }
+    if d >= 22 && y < 15 {
+        return if y <= 6 {
+            CARBON
+        } else if y < 11 {
+            RUBY
+        } else {
+            RED
+        };
+    }
+    if y >= 22 && x >= end - 3 {
+        return if y == 22 { RED } else { CARBON };
+    }
+    if y <= 10 {
+        let pipe = ((d - 16).abs() - 3).pow(2) + (y - 8).pow(2);
+        if pipe <= 5 {
+            return if pipe <= 2 { INK } else { 0xb9c6d1 };
+        }
+        if y <= 6 && d < 12 && d % 4 != 2 && x > end - 4 {
+            return 0;
+        }
+        return if y == 10 {
+            RUBY
+        } else if d % 4 == 2 {
+            0x393e4c
+        } else {
+            INK
+        };
+    }
+    if (15..=20).contains(&y) && x >= end - 3 {
+        if y == 19 && d <= 22 {
+            return if d < 6 { 0xff1735 } else { 0xff9a73 };
+        }
+        if d >= 7 && d <= 21 {
+            if y == 16 || d == 21 || d == 7 {
+                return 0xff1833;
+            }
+            if y == 18 {
+                return 0xfa0d22;
+            }
+            return 0x58091b;
+        }
+        return if d > 21 { RUBY } else { INK };
+    }
+    if y >= top - 1 { FLAME } else { RED }
+}
+
+// d counts outwards from the two cells straddling the center plane.
+fn voxel(x: i32, y: i32, d: i32) -> Color {
+    let dx = x - if x < 55 { 23 } else { 87 };
+    let r = ((dx * dx + (y - 11).pow(2)) as f64).sqrt();
+    if d >= 15 && (r < 12.55 || y < 11 && dx.abs() <= 12) {
+        let tire = wheel(dx, y - 11, d, r);
+        if tire != 0 {
+            return tire;
+        }
+        return if d == 15 && y >= 5 { INK } else { 0 };
+    }
+    if y < 4 {
+        return 0;
+    }
+    let u = x as f64;
+    let v = d as f64;
+    if y >= 21 {
+        let pod = mirror(x, y, d);
+        if pod != 0 {
+            return pod;
+        }
+        let cabin = canopy(u, y, v);
+        if cabin != 0 {
+            return cabin;
+        }
+    }
+    let width = profile(
+        u,
+        &[
+            (0.0, 17.0),
+            (7.0, 23.0),
+            (19.0, 25.9),
+            (28.0, 25.7),
+            (42.0, 22.9),
+            (60.0, 22.4),
+            (80.0, 25.9),
+            (94.0, 25.9),
+            (105.0, 24.0),
+            (111.0, 20.0),
+        ],
+    );
+    let belt = profile(
+        u,
+        &[
+            (0.0, 14.0),
+            (9.0, 18.5),
+            (25.0, 20.6),
+            (39.0, 21.5),
+            (65.0, 21.5),
+            (89.0, 23.0),
+            (104.0, 21.6),
+            (111.0, 23.6),
+        ],
+    );
+    let arch = (1.0 - (dx as f64 / 19.0).powi(2)).max(0.0);
+    let shoulder = ((v - 10.0) / 9.0).clamp(0.0, 1.0);
+    let height = belt + shoulder * arch * (25.4 - belt) - (v - width + 3.0).max(0.0) * 0.63;
+    // A raised center section fades into the cowl.
+    let bulge = (1.0 - ((u - 21.0) / 13.0).powi(2)).max(0.0);
+    let hood = bulge * (7.0 + u / 5.0 - v).clamp(0.0, 1.0);
+    let top = (height + hood).round() as i32;
+    if y > top || v > width {
+        return 0;
+    }
+    if x <= 12 {
+        return nose(x, y, d, top);
+    }
+    if x >= 100 {
+        return tail(x, y, d, top);
+    }
+    if d >= 16 && r < 13.65 && y >= 11 {
+        return if y > 16 { GLINT } else { RED };
+    }
+    if y <= 5 {
+        return if y == 5 && d >= 21 { RED } else { CARBON };
+    }
+
+    if y == top && d >= 13 && d <= 19 && x >= 77 && x <= 96 {
+        if d == 14 + (x - 77) / 6 {
+            return GLINT;
+        }
+        if d == 13 + (x - 77) / 6 {
+            return RED;
+        }
+    }
+    if x <= 36 && y == top {
+        let line = 6 + x / 5;
+        if d == line {
+            return GLINT;
+        }
+        if d == line + 1 {
+            return 0xbf1020;
+        }
+        if (18..=28).contains(&x) && (d - 5 - (x - 18) / 6).abs() <= 1 {
+            return if x % 3 == 0 { CARBON } else { INK };
+        }
+    }
+    if (15..=31).contains(&x) && y == top && d == 20 {
+        return GLINT;
+    }
+    if (36..=74).contains(&x) && d >= 19 {
+        let lower = 6 + (x - 47).max(0) / 6;
+        if y < lower && d >= 22 {
+            return 0;
+        }
+        if y == lower {
+            return GLINT;
+        }
+        if y < lower {
+            return RUBY;
+        }
+        let trailing = 69 - (20 - y).max(0) / 3;
+        if x > trailing && x <= 73 && y < 19 && y > lower {
+            if v > width - 1.6 {
+                return 0;
+            }
+            return if x == 73 { CARBON } else { INK };
+        }
+        if x == trailing
+            || x == 39 + (17 - y).max(0) / 3
+            || y == lower + 1 && (42..=65).contains(&x)
+        {
+            return 0x700c1a;
+        }
+        if y == 19 && (62..=66).contains(&x) {
+            return CARBON;
+        }
+        let crease = 15 + (x - 36) / 9;
+        if y == crease && x < 68 {
+            return GLINT;
+        }
+        if y < crease && y >= lower + 1 && v > width - 0.8 {
+            return 0;
+        }
+        if y < crease && y > lower && x > 47 + (y - 9) * 2 {
+            return 0xc10c22;
+        }
+    }
+    if y == top {
+        FLAME
+    } else if y < 9 {
+        0xb40a1c
+    } else if y < 15 {
+        0xd3091c
+    } else {
+        RED
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut bytes = Vec::with_capacity(112 * 38 * 52 * 4);
+    for y in 0..38 {
+        for z in 0..52 {
+            let d = if z < 26 { 25 - z } else { z - 26 };
+            for x in 0..112 {
+                bytes.extend_from_slice(&voxel(x, y, d).to_le_bytes());
+            }
+        }
+    }
+    io::stdout().write_all(&bytes)
+}

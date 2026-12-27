@@ -1,0 +1,224 @@
+namespace car
+
+const INK: u32 = 0x090d16
+const CARBON: u32 = 0x1c2431
+const STEEL: u32 = 0x485567
+const WINE: u32 = 0x68091b
+const CRIMSON: u32 = 0xb40b1c
+const RED: u32 = 0xe51621
+const SCARLET: u32 = 0xfa2b26
+const GLINT: u32 = 0xff5942
+
+fn square(v: f64) -> f64 { v * v }
+fn ramp(v: f64) -> f64 { v.clamp(0.0, 1.0) }
+fn bump(v: f64) -> f64 { ramp(1.0 - square(v)) }
+
+// The wheel face is cut in polar coordinates. Sweep the spokes towards the rim.
+fn wheel(dx: f64, dy: f64, r: f64, z: f64) -> u32 {
+    if z < 16.0 || r > 11.48 { return 0 }
+    let angle = dy.atan2(dx)
+    if r > 8.35 {
+        if z > 25.0 && r > 10.6 { return 0 }
+        if r > 10.6 {
+            if z == 18.5 || z == 22.5 { return INK }
+            if (angle * 32.0 + z).sin() > 0.6 { return 0x12141d }
+            return 0x242631
+        }
+        if r > 9.9 { return 0x30313a }
+        return 0x151620
+    }
+    if r > 7.55 { return if dy > 0.0 { 0xf6f5eb } else { 0x939fae } }
+    if r < 1.5 { return if r < 0.5 { 0xffbd42 } else { STEEL } }
+    let phase = angle * 5.0 + 1.57 + (r - 5.0) * 0.32
+    if phase.cos() > 0.32 || r < 2.45 {
+        if phase.sin() > 0.52 { return 0x8795a7 }
+        return 0xe4e9ef
+    }
+    if z > 24.0 { return 0 }
+    if dx > 3.0 && dx < 6.0 && dy.abs() < 4.0 { return 0xff781c }
+    if r < 6.65 && z < 24.0 {
+        if (angle * 16.0).sin() > 0.65 { return CARBON }
+        return STEEL
+    }
+    INK
+}
+
+// Horizontal sections of the greenhouse. Sweep the glass back at the
+// corners and pull the pillars in towards the crown.
+fn cabin(x: f64, y: f64, z: f64) -> u32 {
+    let h = y - 21.0
+    let front = 33.0 + 1.42 * h + 0.016 * square(z)
+    let back = 96.0 - 1.54 * h - 0.021 * square(z)
+    let width = 21.3 - 0.32 * h - 0.005 * square(x - 62.0)
+    let crown = 37.7 - 0.014 * square(x - 63.0) - 0.009 * square(z)
+    if x < front || x > back || z > width || y > crown { return 0 }
+    if y > crown - 1.6 || y >= 36.0 {
+        if z > width - 1.4 { return GLINT }
+        return SCARLET
+    }
+    let edge = width - z
+    if edge < 2.0 && (x < front + 2.5 || x > back - 6.0) { return RED }
+    if edge < 1.5 {
+        if x > back - 9.0 || x < front + 4.0 || y <= 22.0 { return INK }
+        if x >= 66.0 && x <= 68.0 { return CARBON }
+        if x + h * 0.65 > 64.0 { return 0x142436 }
+        if x + h * 0.65 > 60.0 { return 0x3e627b }
+        return if y > 28.0 { 0x29465e } else { 0x192f44 }
+    }
+    if edge < 2.5 || y <= 21.0 || y >= 35.0 { return INK }
+    if x > 69.0 { return if y > 30.0 { 0x314960 } else { 0x172637 } }
+    let sky = h + z * 0.28
+    if sky > 15.0 { return 0x567890 }
+    if sky > 13.0 { return 0x446984 }
+    if sky > 8.0 { return 0x2d4d67 }
+    0x172d42
+}
+
+fn mirror(x: f64, y: f64, z: f64) -> u32 {
+    if x >= 42.0 && x <= 44.0 && y >= 22.0 && y <= 24.0 && z > 18.0 && z < 24.0 { return INK }
+    if square((x - 42.5) / 3.0) + square((z - 23.5) / 3.0) + square((y - 25.0) / 1.8) > 1.0 { return 0 }
+    if x >= 44.0 { return 0x93bed2 }
+    if y == 24.0 { return CARBON }
+    if y == 26.0 { return SCARLET }
+    RED
+}
+
+// A recessed mesh behind three openings in the front valance.
+fn nose(x: f64, y: f64, z: f64, depth: f64, top: f64) -> u32 {
+    if y <= 5.0 { return if y == 5.0 { STEEL } else { INK } }
+    if y <= 11.0 && depth < 5.0 {
+        let center = z < 12.8 - 0.53 * (y - 6.0)
+        let duct = z > 15.0 - 0.32 * (y - 6.0) && z < 19.0
+        if center || duct {
+            if depth < 1.6 { return 0 }
+            if duct && (y == 8.0 || y == 10.0) { return STEEL }
+            if (z + y).to_i32() % 3 == 0 { return CARBON }
+            return INK
+        }
+    }
+    let sweep = x - 0.56 * (z - 11.0)
+    if z > 10.0 && z < 21.0 && sweep < 6.5 && top - y < 3.2 {
+        if sweep < 2.3 || (z > 20.0 && sweep < 5.5) { return 0xc3f5ff }
+        if sweep >= 3.5 && sweep < 5.5 && z > 13.0 { return 0xffffff }
+        return 0x1b2c43
+    }
+    if depth < 1.0 && y == 13.0 { return GLINT }
+    if y < 9.0 { return CRIMSON }
+    RED
+}
+
+fn tail(y: f64, z: f64, depth: f64) -> u32 {
+    let pipe = square(y - 8.0) + square(z - 15.5)
+    if pipe < 5.5 { return if pipe < 2.5 { INK } else { 0xafbdca } }
+    if y < 11.0 {
+        if y == 5.0 && z < 20.0 && depth > 0.5 { return STEEL }
+        if z < 12.0 && z.to_i32() % 4 == 2 { return CARBON }
+        if depth < 1.8 { return 0 }
+        return INK
+    }
+    if y >= 16.0 && y <= 20.0 {
+        if z > 7.0 && z < 21.0 {
+            if y == 19.0 || (y == 17.0 && z > 10.0) { return 0xff9173 }
+            if z > 19.0 && y == 18.0 { return 0xff9a47 }
+            return 0x480515
+        }
+        if y == 19.0 { return 0xff4539 }
+        return INK
+    }
+    if y == 21.0 { return WINE }
+    if y < 15.0 { return CRIMSON }
+    SCARLET
+}
+
+// The rising lower crease leads into the intake ahead of the rear tire.
+fn flank(x: f64, y: f64, inset: f64) -> u32 {
+    let line = 7.0 + 0.21 * (x - 35.0)
+    if y <= 5.0 { return CARBON }
+    if y == 6.0 { return SCARLET }
+    if x > 53.0 && x < 75.0 && y > 7.0 + (x - 54.0) * 0.08
+        && y < line + 3.0 && x > 72.0 - (y - 9.0) * 1.65 {
+        if x > 72.0 { return WINE }
+        return if y > line + 1.5 { CARBON } else { INK }
+    }
+    if y == 19.0 && x >= 60.0 && x <= 65.0 { return WINE }
+    if y == 20.0 && x >= 61.0 && x <= 65.0 { return GLINT }
+    if y >= 8.0 && y <= 22.0 {
+        if x == 38.0 || x == 67.0 - (ramp((15.0 - y) / 7.0) * 4.0).round() { return WINE }
+        if y == 8.0 && x > 38.0 && x < 63.0 { return WINE }
+    }
+    if y < line { return if inset > 1.0 { WINE } else { CRIMSON } }
+    if y < line + 1.0 { return SCARLET }
+    if y >= 20.0 { return SCARLET }
+    RED
+}
+
+fn cell(x: f64, y: f64, z: f64) -> u32 {
+    let dx = if x < 55.0 { x - 23.0 } else { x - 87.0 }
+    let radius = (square(dx) + square(y - 11.0)).sqrt()
+    if z >= 15.0 && radius < 12.5 {
+        let tire = wheel(dx, y - 11.0, radius, z)
+        if tire != 0 { return tire }
+        return if z < 16.0 && y > 4.0 { INK } else { 0 }
+    }
+    if y < 4.0 { return 0 }
+    if y >= 22.0 && x >= 39.0 && x <= 46.0 {
+        let pod = mirror(x, y, z)
+        if pod != 0 { return pod }
+    }
+    if y >= 20.0 {
+        let glass = cabin(x, y, z)
+        if glass != 0 { return glass }
+    }
+
+    let flare = bump(dx / 20.0)
+    let waist = bump((x - 54.0) / 20.0)
+    let inset = waist * bump((y - 12.0) / 6.5) * 1.7
+    let width = 23.4 + 2.4 * flare - inset - 0.018 * square((11.0 - x).clamp(0.0, 11.0))
+        - 0.016 * square((x - 100.0).clamp(0.0, 11.0))
+    let front = 0.012 * square(z) + 0.16 * (y - 9.0).abs()
+    let rear = 111.5 - 0.013 * square(z) - 0.32 * (16.0 - y).clamp(0.0, 12.0)
+    if x < front - 0.7 || x > rear || z > width { return 0 }
+    let deck = 13.4 + 7.8 * (1.0 - square(ramp((42.0 - x) / 42.0))) + 2.0 * ramp((x - 60.0) / 24.0)
+    let ridge = 15.0 + 5.0 * ramp(x / 30.0)
+    let shoulder = bump((z - ridge) / 8.0)
+    let top = deck + shoulder * (1.4 + flare * (if x < 55.0 { 4.7 } else { 2.2 }))
+        - 0.23 * square((z - width + 4.0).clamp(0.0, 4.0))
+    if rear - x < 3.6 && z < 22.0 && y >= 23.0 && y <= 25.0 {
+        if y == 25.0 { return if rear - x < 1.0 { STEEL } else { CARBON } }
+        return RED
+    }
+    if y > top { return 0 }
+    if x < 14.0 && (z < 21.0 || y <= 5.0 || x < 9.0) { return nose(x, y, z, x - front, top) }
+    if x > 100.0 { return tail(y, z, rear - x) }
+    if z > width - 2.0 && radius < 13.6 { return if y > 15.0 { GLINT } else { CRIMSON } }
+    if y <= 5.0 { return CARBON }
+    if z > width - 2.0 && y < top - 1.0 { return flank(x, y, inset) }
+    if x >= 18.0 && x <= 30.0 && z > 5.0 && z < 10.0 && x + z > 26.0 && y > top - 3.0 {
+        if x.to_i32() % 3 == 0 { return CARBON }
+        return if y > top - 1.0 { 0 } else { INK }
+    }
+    if y > top - 1.5 {
+        if x < 39.0 && (z - 6.0 - x * 0.15).abs() < 0.55 { return CRIMSON }
+        if shoulder > 0.96 { return GLINT }
+        if shoulder > 0.32 || z < 10.0 { return SCARLET }
+    }
+    RED
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.with_capacity(112 * 38 * 52 * 4)
+    for y in 0..38 {
+        for z in 0..52 {
+            let lateral = (z.to_f64() - 25.5).abs()
+            for x in 0..112 {
+                out.push_u32_le(cell(x.to_f64(), y.to_f64(), lateral))
+            }
+        }
+    }
+    try {
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

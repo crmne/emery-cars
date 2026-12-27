@@ -1,0 +1,252 @@
+namespace car
+
+const RUBBER: u32 = 0x14151c
+const CARBON: u32 = 0x242632
+const BLACK: u32 = 0x090d16
+const EDGE: u32 = 0x414754
+const SEAM: u32 = 0x650d21
+const RED: u32 = 0xea1424
+const LIGHT: u32 = 0xff4137
+
+// Stations along the spine. Interpolate the plan and elevation independently.
+fn loft(x: f64, stations: [(f64, f64)]) -> f64 {
+    for i in 1..stations.len() {
+        let (a, start) = stations[i - 1]
+        let (b, end) = stations[i]
+        if x <= b { return start + (end - start) * (x - a) / (b - a) }
+    }
+    stations[stations.len() - 1].1
+}
+
+fn wheel(dx: f64, dy: f64, depth: f64, r: f64) -> u32 {
+    if depth < 0.0 || depth > 8.0 || r > 10.65 { return 0 }
+    let angle = dy.atan2(dx)
+    if r > 7.6 {
+        if depth < 1.0 && r > 10.0 { return 0 }
+        if depth < 1.0 {
+            if r > 9.4 { return 0x24242c }
+            if r > 8.6 { return RUBBER }
+            return 0x31313a
+        }
+        if depth == 3.0 || depth == 6.0 { return BLACK }
+        if (angle * 32.0 + depth).sin() > 0.55 { return 0x1b1b22 }
+        return 0x262730
+    }
+    // Turned lip, five swept spokes and a recessed brake rotor.
+    if r > 6.7 { return if dy > 0.0 { 0xffebc3 } else { 0xb48b60 } }
+    if r < 1.5 { return if r < 0.5 { RED } else { 0xffdb91 } }
+    let spoke = (angle * 5.0 + r * 0.21).sin()
+    if spoke > 1.0 - 8.5 / (r * r) {
+        if depth < 1.0 && r > 4.0 { return 0 }
+        return if spoke > 0.8 { 0xf6ca85 } else { 0xb57943 }
+    }
+    if depth < 2.0 { return 0 }
+    if dx > 3.0 && dx < 6.0 && dy.abs() <= 2.0 { return 0xf02214 }
+    if r > 5.8 || r < 3.4 { return BLACK }
+    if (angle * 15.0).cos() > 0.6 { return CARBON }
+    0x525364
+}
+
+// The glasshouse narrows towards the crown and tapers at both ends.
+fn cabin(x: f64, y: f64, z: f64) -> u32 {
+    let crown = loft(x, [(28.0,18.0), (44.0,30.0), (51.0,33.6),
+        (57.0,34.4), (67.0,34.1), (74.0,32.7), (95.0,22.0)])
+    let width = 21.3 - (y - 20.0) * 0.39 - (x - 57.0).abs() * 0.045
+    let inset = width - z
+    let top = crown - 1.7 * (z / width) * (z / width)
+    if y > top || inset < 0.0 || y < 17.0 { return 0 }
+    let glass: u32 = match x + z * 0.46 {
+        a if a < 41.0 => 0x192939,
+        a if a < 46.0 => 0x263e53,
+        a if a < 49.0 => 0x42647a,
+        a if a < 50.5 => 0x67889a,
+        a if a < 54.0 => 0x354f65,
+        _ => 0x1c3045,
+    }
+    if x < 50.0 && y > top - 2.0 && inset > 1.6 {
+        if inset < 2.7 || x < 32.0 || x >= 49.0 { return BLACK }
+        return glass
+    }
+    if x > 70.0 && z < 12.5 && y > top - 3.0 {
+        if z > 11.5 || x > 90.0 { return BLACK }
+        if x.to_i32() % 4 < 2 { return if y > top - 1.0 { EDGE } else { CARBON } }
+        if y > top - 1.0 { return 0 }
+        return 0x0d1826
+    }
+    let sill = 20.6 + (x - 40.0) * 0.073
+    let front = 33.0 + (y - 20.0) * 1.48
+    let back = 80.0 - (y - 24.0) * 1.55
+    if inset < 3.0 && x > front && x < back && y >= sill && y <= 31.0 {
+        if x < front + 1.8 || x > back - 2.0 || y < sill + 1.0 || y > 30.0 { return BLACK }
+        if x > 63.0 && x < 66.0 { return BLACK }
+        let reflection = x + y * 0.82
+        if reflection > 68.0 && reflection < 72.0 { return 0x416178 }
+        if reflection > 72.0 && reflection < 74.0 { return 0x2d455d }
+        return if y > 26.0 { 0x21384e } else { 0x142337 }
+    }
+    if inset < 1.0 { return LIGHT }
+    if y > top - 1.0 { return 0xff3027 }
+    RED
+}
+
+// Distance inwards from the rounded leading edge of the bumper.
+fn nose(d: f64, y: f64, z: f64) -> u32 {
+    if y <= 4.0 { return if d < 1.0 { EDGE } else { CARBON } }
+    if d < 0.9 { return 0 }
+    if y <= 10.0 && y >= 6.0 {
+        let duct = z < 12.5 - (y - 6.0) * 0.61
+        let outer = z > 14.5 - (y - 6.0) * 0.4 && z < 20.0
+        if duct || outer {
+            if d < 2.0 { return 0 }
+            if outer && (y == 7.0 || y == 9.0) { return EDGE }
+            if d < 3.0 { return BLACK }
+            return if (z + y).to_i32() % 3 == 0 { CARBON } else { BLACK }
+        }
+    }
+    if d < 2.0 { return 0xb60920 }
+    RED
+}
+
+fn tail(d: f64, y: f64, z: f64) -> u32 {
+    let pipe = (z - 15.0).hypot(y - 7.0)
+    if pipe < 2.3 { return if pipe < 1.4 { BLACK } else { 0xbac3cc } }
+    if y < 10.0 {
+        if z.to_i32() % 5 == 2 && z < 13.0 { return EDGE }
+        if d < 2.0 { return 0 }
+        return if y > 7.0 { CARBON } else { BLACK }
+    }
+    if y >= 14.0 && y <= 18.0 && z < 22.0 {
+        if y == 17.0 && z < 21.0 { return if z < 8.0 { 0xff2038 } else { 0xff9a77 } }
+        if y == 16.0 && z > 8.0 && z < 21.0 { return 0xff293a }
+        if y == 15.0 && z > 9.0 && z < 20.0 { return 0x9e081d }
+        return BLACK
+    }
+    if y == 13.0 { return SEAM }
+    if y >= 22.0 { return LIGHT }
+    RED
+}
+
+fn flank(x: f64, y: f64, inset: f64, radius: f64, belt: f64) -> u32 {
+    if radius <= 12.8 && y >= 7.0 {
+        if radius < 11.9 { return SEAM }
+        return if y >= 15.0 { LIGHT } else { 0xbb0b1c }
+    }
+    if y < 6.0 { return if y == 5.0 { 0x800e23 } else { CARBON } }
+    if x > 34.0 && x < 77.0 {
+        // The door's trailing cut feeds a triangular side scoop.
+        let cut = 60.0 + (y - 8.0) * 0.78
+        if x >= cut && x <= 73.0 + (y - 18.0) * 0.25 && y >= 8.0 && y <= 18.0 {
+            if x < cut + 1.0 { return LIGHT }
+            if inset < 1.0 { return 0 }
+            return if y == 8.0 || x > 71.0 { CARBON } else { BLACK }
+        }
+        if y == 19.0 && x >= 60.0 && x <= 64.0 { return SEAM }
+        if y == 20.0 && x >= 61.0 && x <= 64.0 { return LIGHT }
+        if y >= 7.0 && (x == 38.0 || (x == 69.0 && y > 18.0)) { return SEAM }
+        if y == 7.0 && x >= 38.0 && x <= 60.0 { return SEAM }
+        if y < 8.0 { return RED }
+        if y < 10.0 + (x - 38.0) * 0.16 { return 0x970b20 }
+    }
+    if y >= belt - 1.0 { return LIGHT }
+    if y >= belt - 2.0 { return RED }
+    if y >= belt - 3.0 { return 0xb20a1b }
+    if y < 10.0 { return 0xa6081c }
+    if y < 14.0 { return 0xcd0b1e }
+    0xe51321
+}
+
+fn cell(x: f64, y: f64, z: f64) -> u32 {
+    let rear = x > 55.0
+    let axle = if rear { 89.0 } else { 22.0 }
+    let dx = x - axle
+    let dy = y - 10.0
+    let radius = dx.hypot(dy)
+    let track = if rear { 24.5 } else { 23.5 }
+    if z >= 14.5 && radius < 11.6 {
+        if radius <= 10.65 && z >= track - 8.0 { return wheel(dx, dy, track - z, radius) }
+        return if z <= 16.5 { BLACK } else { 0 }
+    }
+    if y < 4.0 { return 0 }
+
+    if x >= 38.0 && x <= 43.0 && z >= 19.5 {
+        if y == 22.0 && z <= 23.5 && x <= 40.0 { return BLACK }
+        if y >= 23.0 && y <= 25.0 && z >= 21.5 && (x - 41.0).abs() + (z - 23.5).abs() <= 3.0 {
+            if x >= 42.0 && y == 24.0 { return 0xa5c7d7 }
+            return if y == 23.0 { CARBON } else { LIGHT }
+        }
+    }
+
+    let width = loft(x, [(0.0,14.0),(5.0,21.0),(13.0,24.0),(25.0,24.5),
+        (42.0,22.0),(55.0,21.9),(74.0,24.5),(91.0,25.0),(104.0,24.0),(111.0,20.0)])
+    let belt = loft(x, [(0.0,13.0),(9.0,17.0),(18.0,22.6),(24.0,23.5),
+        (37.0,20.0),(55.0,20.5),(73.0,22.0),(87.0,24.5),(96.0,24.0),(111.0,21.0)])
+    let spine = loft(x, [(0.0,12.5),(10.0,15.0),(32.0,19.5),(60.0,21.0),
+        (85.0,22.5),(106.0,21.0),(111.0,23.0)])
+    let flare = ((z - 10.0) / 8.0).clamp(0.0, 1.0)
+    let deck = spine + (belt - spine) * flare - (z - width + 3.0).clamp(0.0, 3.0) * 0.58
+    // Carry the fender skin over the full tire, even at the inner shoulder.
+    if dx.abs() < 12.0 && z >= 14.5 {
+        let arch = 10.0 + (144.0 - dx * dx).sqrt()
+        deck = std.num.max(deck, arch + 1.1 - (18.0 - z).clamp(0.0, 4.0) * 0.14)
+    }
+    let inset = width - z
+    let start = z * z * 0.009
+    let end = 111.0 - z * z * 0.006
+    // A kick in the trailing edge with a thin carbon lip.
+    if x >= 106.0 && z <= 22.5 && x <= end + 0.5 {
+        let rise = 21.0 + (x - 106.0) * 0.65
+        if x >= end - 1.5 && y > rise && y <= rise + 1.0 { return CARBON }
+        deck = std.num.max(deck, rise)
+    }
+    if y > deck && x >= 28.0 && x <= 95.0 { return cabin(x, y, z) }
+    if inset < 0.0 || y > deck || x < start - 0.5 || x > end + 0.5 { return 0 }
+    if x < 12.0 {
+        let d = x - start
+        if d < 0.9 && y > 4.0 { return 0 }
+        if d < 5.0 && y < 12.0 { return nose(d, y, z) }
+        if z >= 11.5 && z <= 21.5 && d < 5.8 && y >= 12.0 {
+            if z > 20.5 { return 0xff9023 }
+            if (y == 13.0 || y == 14.0) && d < 2.8 { return 0xedffff }
+            if d > 3.0 && d < 4.6 { return 0xa3ddff }
+            return 0x192132
+        }
+    }
+    if x >= 105.0 && end - x < 4.0 { return tail(end - x, y, z) }
+    if y == 4.0 { return CARBON }
+    if inset < 3.0 { return flank(x, y, inset, radius, belt) }
+    if y >= deck - 1.0 {
+        if x < 33.0 {
+            let ridge = 6.5 + x * 0.21
+            if (z - ridge).abs() < 0.55 { return 0xb60c1c }
+            if z > ridge && z < ridge + 1.6 { return LIGHT }
+            if x >= 19.0 && x <= 26.0 && z >= 5.5 && z <= 9.5 {
+                return if x.to_i32() % 3 == 0 { 0x94091a } else { CARBON }
+            }
+        }
+        if z > 16.0 && z < 19.0 { return LIGHT }
+        return 0xfa211f
+    }
+    RED
+}
+
+fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(112 * 38 * 52 * 4)
+    for y in 0..38 {
+        for z in 0..52 {
+            let lateral = (z.to_f64() - 25.5).abs()
+            for x in 0..112 {
+                out.push_u32_le(cell(x.to_f64(), y.to_f64(), lateral))
+            }
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        run()?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

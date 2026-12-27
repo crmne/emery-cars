@@ -1,0 +1,241 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+
+type Color = u32;
+const SCARLET: Color = 0xed1826;
+const RIDGE: Color = 0xff4439;
+const RUBY: Color = 0xc40920;
+const SHADOW: Color = 0x850d21;
+const SEAM: Color = 0x570e20;
+const VOID: Color = 0x090d16;
+const TRIM: Color = 0x181e29;
+const CARBON: Color = 0x303744;
+const ALLOY: Color = 0xcad4df;
+
+// Linear interpolation between stations along a body line.
+fn profile(t: f64, stations: &[(f64, f64)]) -> f64 {
+    let (mut a, mut h) = stations[0];
+    for &(b, k) in &stations[1..] {
+        if t <= b {
+            return h + (k - h) * (t - a) / (b - a);
+        }
+        a = b;
+        h = k;
+    }
+    h
+}
+
+fn wheel(dx: f64, dy: f64, r: f64, w: f64) -> Color {
+    if r > 10.6 || (r > 9.6 && w > 23.0) {
+        return 0;
+    }
+    if r > 7.7 {
+        if w < 23.0 {
+            return if w == 18.5 || w == 21.5 { VOID } else { TRIM };
+        }
+        return if r < 8.6 || r > 9.5 { 0x10121a } else { 0x242632 };
+    }
+    if w >= 23.0 {
+        if r > 6.7 { return if dy > 0.0 { 0xf6f5f2 } else { 0x8694a8 }; }
+        if r < 1.0 { return SCARLET; }
+        if r < 1.6 { return TRIM; }
+        if r < 2.4 { return ALLOY; }
+        // A little sweep at the tips of the five forged spokes.
+        let sector = std::f64::consts::TAU / 5.0;
+        let angle = (dx.atan2(dy) - (r - 3.0) * 0.075).abs() % sector;
+        let gap = angle.min(sector - angle) * r;
+        if gap < 0.87 { return ALLOY; }
+        if gap < 1.28 { return 0x68768b; }
+        return 0;
+    }
+    if dx > 2.0 && dy.abs() < 3.0 && r < 6.0 { return 0xff9f22; }
+    if r < 5.6 { return if r < 4.5 { 0x1b202c } else { 0x293042 }; }
+    VOID
+}
+
+// The windscreen wraps into a narrower roof. Measure the two rakes
+// separately so the pillars follow the curved edges of the glass.
+fn canopy(x: f64, y: f64, w: f64) -> Color {
+    let front = 30.0 + (y - 20.0) * 1.42 + w * w * 0.016;
+    let back = 91.0 - (y - 20.0) * 1.84 - w * w * 0.015;
+    let side = 20.4 - (y - 20.0) * 0.38;
+    let crown = 34.8 - w * w * 0.007 - (x - 58.0).powi(2) * 0.009;
+    if x < front || x > back || w > side || y > crown { return 0; }
+
+    let sill = 21.0 + (x - 42.0).max(0.0) * 0.073;
+    if y < sill { return SCARLET; }
+    let glass = if y >= 30.0 { 0x476881 } else if y >= 27.0 { 0x304960 }
+                else if y >= 24.0 { 0x20344b } else { 0x132235 };
+    if x < 51.0 + w * w * 0.012 && w < side - 2.0 {
+        if w > side - 3.0 || y == 21.0 { return TRIM; }
+        return if (x - w * w * 0.026 - 44.0).abs() < 1.3 { 0x476780 } else { glass };
+    }
+    if x > 67.0 && w < 12.5 && y > 22.0 {
+        return if x > 76.0 && x % 4.0 < 1.0 { TRIM } else { glass };
+    }
+    if w > side - 1.8 && x > front + 2.0 && x < back - 8.0 && y < crown - 1.3 {
+        if y < sill + 1.0 || x < front + 4.0 || x > back - 10.0 ||
+            (x + y * 0.25 - 72.0).abs() < 1.1 { return TRIM; }
+        return if x > 63.0 { 0x172637 } else { glass };
+    }
+    if w > side - 1.0 { RIDGE } else { SCARLET }
+}
+
+fn mirror(x: f64, y: f64, w: f64) -> Color {
+    if (39.0..=43.0).contains(&x) && w >= 22.0 && (23.0..=25.0).contains(&y) {
+        if x == 43.0 { return if y == 24.0 && w < 25.0 { ALLOY } else { TRIM }; }
+        if y == 23.0 { return TRIM; }
+        if w > 25.0 && y == 25.0 { return 0; }
+        return if y == 25.0 { RIDGE } else { SCARLET };
+    }
+    if (41.0..=42.0).contains(&x) && w >= 19.0 && w < 23.0 && (21.0..=23.0).contains(&y) {
+        return TRIM;
+    }
+    0
+}
+
+// Depth is measured from the curved bumper, so the lamps turn
+// the corner with the fenders.
+fn nose(d: f64, y: f64, w: f64, top: f64) -> Color {
+    if y <= 5.0 { return if y == 4.0 { CARBON } else { TRIM }; }
+    if w >= 11.0 && w <= 21.0 && y >= 13.0 && d <= 6.0 && (d < 1.0 || y > top - 1.5) {
+        if w > 20.0 { return if d < 3.0 { 0xff951d } else { TRIM }; }
+        if w > 12.0 && (d < 1.0 || d.floor() == 3.0 || w > 19.0 || (y == 13.0 && d < 2.0)) { return 0xe2fcff; }
+        return if d < 3.0 { 0x527592 } else { TRIM };
+    }
+    if y <= 11.0 && w < 12.5 - (y - 6.0) * 0.65 {
+        return if y == 8.0 || y == 10.0 { TRIM } else { VOID };
+    }
+    if y <= 11.0 && w > 14.0 - (y - 6.0) * 0.5 && w < 21.0 {
+        return if y == 7.0 || y == 10.0 { CARBON } else { VOID };
+    }
+    if y == 12.0 { RIDGE } else if y < 9.0 { RUBY } else { SCARLET }
+}
+
+fn tail(y: f64, w: f64) -> Color {
+    if y <= 9.0 {
+        let pipe = ((w - 15.0).abs() - 2.0).hypot(y - 6.5);
+        if pipe < 1.3 { return VOID; }
+        if pipe < 2.1 { return ALLOY; }
+        if w < 10.0 && y <= 7.0 {
+            return if w % 4.0 < 1.0 { CARBON } else { VOID };
+        }
+        return TRIM;
+    }
+    if (14.0..=18.0).contains(&y) && w < 22.0 {
+        if w > 6.0 && w < 21.0 && w != 13.5 {
+            if y == 17.0 { return 0xffb098; }
+            if y == 16.0 && w > 7.5 && w < 20.5 { return 0xaf0c27; }
+            if y == 15.0 || w == 7.5 || w == 12.5 || w == 14.5 || w == 20.5 {
+                return 0xff2936;
+            }
+        }
+        return VOID;
+    }
+    if y == 19.0 { RIDGE } else if y > 11.0 { SCARLET } else { RUBY }
+}
+
+fn flank(x: f64, y: f64) -> Color {
+    // A rising blade sweeps from the sill into the rear brake duct.
+    let blade = 55.0 + (y - 7.0) * 1.08;
+    if x >= blade && x < 73.0 && y >= 7.0 && y <= 18.0 {
+        if x < blade + 1.5 { return RIDGE; }
+        return if x > 70.0 { VOID } else if y == 10.0 || y == 14.0 { CARBON } else { TRIM };
+    }
+    if (58.0..=62.0).contains(&x) && y == 18.0 { return SEAM; }
+    if (8.0..=21.0).contains(&y) {
+        let hinge = 38.0 + (y - 14.0).abs() * 0.23;
+        if x == hinge.round() || x == (blade - 3.0).min(65.0).round() ||
+           (y == 8.0 && x > hinge && x < blade - 3.0) { return SEAM; }
+    }
+    match y as i32 {
+        6 => RIDGE,
+        7..=10 => SHADOW,
+        11..=14 => RUBY,
+        19 => RIDGE,
+        _ => SCARLET,
+    }
+}
+
+fn cell(x: f64, y: f64, w: f64) -> Color {
+    let dx = x - if x < 55.0 { 22.0 } else { 88.0 };
+    let dy = y - 10.0;
+    let r = dx.hypot(dy);
+    if w > 15.0 && r < 11.7 {
+        if w > 24.0 { return 0; }
+        let tire = wheel(dx, dy, r, w);
+        if tire != 0 || w > 16.0 || y < 5.0 { return tire; }
+        return VOID;
+    }
+    if y < 4.0 { return 0; }
+    if (106.0..=110.0).contains(&x) && w < 22.0 && y >= 21.0 && y <= 23.0 {
+        if y == 23.0 && x >= 107.0 { return if x == 107.0 { RIDGE } else { SCARLET }; }
+        if y < 23.0 && x >= 107.0 && (w >= 20.0 || (w >= 10.0 && w <= 12.0)) { return TRIM; }
+    }
+    if y > 20.0 {
+        let pod = mirror(x, y, w);
+        if pod != 0 { return pod; }
+        let cabin = canopy(x, y, w);
+        if cabin != 0 { return cabin; }
+    }
+
+    let waist = profile(x, &[(0.0, 20.0), (12.0, 24.0), (22.0, 25.0),
+        (38.0, 22.5), (53.0, 22.0), (78.0, 25.0), (96.0, 25.0), (111.0, 22.0)]);
+    let recess = if x < 73.0 && x > 55.0 && y >= 7.0 && y <= 18.0 {
+        ((x - 55.0 - (y - 7.0) * 1.08) * 0.38).clamp(0.0, 3.5)
+    } else { 0.0 };
+    let width = waist - recess - (y - 18.0).max(0.0) * 0.42
+        - if y > 6.0 { (16.0 - y).max(0.0) * 0.15 } else { 0.0 };
+    if w > width { return 0; }
+    let nose_depth = x - (w * w * 0.016).floor();
+    let rear_depth = 111.0 - x - (w * w * 0.008).floor();
+    if nose_depth < 0.0 || rear_depth < 0.0 { return 0; }
+
+    let deck = profile(x, &[(0.0, 13.0), (9.0, 15.0), (32.0, 20.5),
+        (60.0, 21.0), (91.0, 22.0), (106.0, 20.0), (111.0, 21.0)]);
+    let flare = (1.0 - (dx / 19.0).powi(2)).max(0.0);
+    let shoulder = ((w - 7.0) / 11.0).clamp(0.0, 1.0);
+    let top = deck + flare * shoulder * if x < 55.0 { 6.0 } else { 3.2 };
+    if y > top { return 0; }
+    if nose_depth < 7.0 { return nose(nose_depth, y, w, top); }
+    if rear_depth < 2.0 { return tail(y, w); }
+    if y <= 5.0 { return if y == 4.0 { CARBON } else { TRIM }; }
+    if w >= 16.0 && r < 13.0 {
+        return if r < 12.1 { SHADOW } else if y > 13.0 { RIDGE } else { RUBY };
+    }
+    if w >= width - 1.3 { return flank(x, y); }
+
+    if y > top - 1.0 {
+        if x < 34.0 {
+            let crease = w - x * 0.23;
+            if (16.0..=26.0).contains(&x) && crease > 1.0 && crease < 4.5 {
+                return if x % 3.0 == 0.0 { 0x49505d } else { VOID };
+            }
+            if (6.0..7.0).contains(&crease) { return RIDGE; }
+            if (7.0..8.0).contains(&crease) { return RUBY; }
+        }
+        if w < 13.0 && x >= 85.0 && x <= 86.0 { return SEAM; }
+        if x >= 89.0 && x <= 101.0 && w > 4.0 && w < 14.0 {
+            return if x % 3.0 == 0.0 { CARBON } else { TRIM };
+        }
+        if rear_depth < 4.0 { return RIDGE; }
+        if w > 17.0 && w < 19.0 && flare > 0.3 { return RIDGE; }
+        if w > 14.0 && w < 16.0 && flare > 0.4 { return 0xda0e22; }
+    }
+    SCARLET
+}
+
+fn main() -> io::Result<()> {
+    let mut out = Vec::with_capacity(112 * 38 * 52 * 4);
+    for y in 0..38 {
+        for z in 0..52 {
+            let w = (z as f64 - 25.5).abs();
+            for x in 0..112 {
+                let color = cell(x as f64, y as f64, w);
+                out.extend_from_slice(&color.to_le_bytes());
+            }
+        }
+    }
+    io::stdout().write_all(&out)
+}

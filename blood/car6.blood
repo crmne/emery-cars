@@ -1,0 +1,243 @@
+namespace car
+
+const BLACK: u32 = 0x0b0e16
+const CARBON: u32 = 0x202633
+const EDGE: u32 = 0x414959
+const RED: u32 = 0xe41322
+const RUBY: u32 = 0xb20920
+const WINE: u32 = 0x750d20
+const SCARLET: u32 = 0xff302b
+const GLINT: u32 = 0xff6250
+
+fn square(v: f64) -> f64 { v * v }
+
+fn crown(offset: f64, span: f64) -> f64 {
+    (1.0 - square(offset / span)).clamp(0.0, 1.0)
+}
+
+// d counts outwards from the central pair of cells.
+fn wheel(dx: i32, dy: i32, d: i32) -> u32 {
+    let a = dx.to_f64()
+    let b = dy.to_f64()
+    let r = (a * a + b * b).sqrt()
+    if r > 11.5 || d < 17 { return 0 }
+    if r > 10.6 {
+        if d == 25 || d == 17 { return 0 }
+        if d is 19 | 22 { return BLACK }
+        return if (dx + dy + d) % 3 == 0 { 0x282933 } else { 0x181921 }
+    }
+    if r > 8.5 {
+        return if r > 9.7 { 0x252631 } else { 0x10121a }
+    }
+    if r > 7.6 { return if dy >= 0 { 0xffe6ae } else { 0xbf8748 } }
+    if r < 2.4 {
+        if r < 1.1 { return 0x29202a }
+        return if r < 1.6 { 0xffedb5 } else { 0xc98a40 }
+    }
+    // Five swept spokes over a recessed brake disc.
+    let angle = a.atan2(b) + r * 0.045
+    let spoke = (angle * 2.5).sin().abs() * r
+    if spoke < 1.94 { return if spoke < 1.5 { 0xffcd75 } else { 0xbb7333 } }
+    if d == 25 { return 0 }
+    if spoke < 2.8 { return 0x6d4029 }
+    if dx < -3 && dy.abs() <= 3 { return 0xf02a19 }
+    if r < 6.0 { return if (dx + dy) % 3 == 0 { CARBON } else { EDGE } }
+    BLACK
+}
+
+fn mirror(x: i32, y: i32, d: i32) -> u32 {
+    if x >= 42 && x <= 44 && y >= 22 && y <= 24 && d >= 18 && d <= 23 { return CARBON }
+    if x < 40 || x > 45 || y < 24 || y > 26 || d < 22 { return 0 }
+    if (x == 40 || x == 45) && (d == 25 || y == 26) { return 0 }
+    if x == 45 && d > 22 { return 0x97bbce }
+    if y == 24 { return BLACK }
+    if x == 40 { return 0xffbb55 }
+    if y == 26 { return SCARLET }
+    RED
+}
+
+// The windscreen wraps back at the corners. The rear glass tapers
+// between two sail panels that run into the engine cover.
+fn cabin(x: f64, y: f64, d: f64) -> u32 {
+    let h = y - 20.0
+    if h < 0.0 { return 0 }
+    let front = 30.0 + h * 1.35 + square(d / 9.0)
+    let back = 96.0 - h * 1.6 - square(d / 8.5)
+    let side = 20.4 - h * 0.28 - square((x - 59.0) / 17.0)
+    let roof = 35.4 - square((x - 61.0) / 9.5) - square(d / 10.5)
+    if x < front || x > back || d > side || y > roof { return 0 }
+    let rail = side - d
+    let pillar = x - front
+    let tail = back - x
+    if y > roof - 1.4 || (rail < 2.0 && (pillar < 2.0 || tail < 5.0)) {
+        return if rail < 1.0 { RED } else { SCARLET }
+    }
+    if rail < 1.5 {
+        if h < 1.0 || h > 11.0 || tail < 7.0 || pillar < 3.0 { return BLACK }
+        if x >= 64.0 && x <= 65.0 { return CARBON }
+        if x + y > 84.0 && x + y < 89.0 { return 0x466278 }
+        return if y > 26.0 { 0x293f56 } else { 0x142333 }
+    }
+    if rail < 2.5 || h < 1.0 || y > roof - 2.2 { return BLACK }
+    if x > 70.0 {
+        if x > 80.0 && x.to_i32() % 3 == 0 { return CARBON }
+        return 0x192a3b
+    }
+    let reflection = d + h * 0.55
+    if reflection > 14.0 && reflection < 17.0 { return 0x527591 }
+    if h > 10.0 { return 0x425e77 }
+    if h > 5.0 { return 0x283e56 }
+    0x162638
+}
+
+fn nose(x: i32, y: i32, d: i32) -> u32 {
+    let sweep = d * d / 100
+    let depth = x - sweep
+    if y <= 5 {
+        if depth < 0 || d > 23 { return 0 }
+        return if depth == 0 && y == 5 { EDGE } else { BLACK }
+    }
+    if depth < 1 { return 0 }
+    if y <= 11 && y >= 7 && (d <= 11 - (y - 7) / 2 || (d >= 14 && d <= 20)) {
+        if depth < 3 { return 0 }
+        if d >= 14 && y % 2 == 0 { return EDGE }
+        return if (y + d) % 3 == 0 { CARBON } else { BLACK }
+    }
+    if depth == 1 && y > 13 { return 0 }
+    if y == 12 { return SCARLET }
+    return if y == 6 { RUBY } else { RED }
+}
+
+fn stern(x: i32, y: i32, d: i32) -> u32 {
+    let depth = 110 - x - d * d / 140
+    let pipe = (d - 16) * (d - 16) + (y - 8) * (y - 8)
+    if pipe <= 6 {
+        if pipe <= 2 { return BLACK }
+        return if y >= 8 { 0xc1ccda } else { 0x606877 }
+    }
+    if y <= 10 {
+        if depth < 1 || (depth < 3 && d < 12 && d % 4 != 2) { return 0 }
+        return if d % 4 == 2 { EDGE } else { BLACK }
+    }
+    if depth < 0 { return 0 }
+    if y >= 14 && y <= 18 && d <= 21 {
+        if depth < 1 { return 0 }
+        if d >= 8 && d <= 20 && (y == 17 || (y == 15 && d >= 12)) {
+            return if y == 17 { 0xffb293 } else { 0xff1a29 }
+        }
+        if d < 8 && y == 17 { return 0xf62235 }
+        return if y == 14 { CARBON } else { BLACK }
+    }
+    if y == 19 { return SCARLET }
+    if y == 11 && d < 6 { return WINE }
+    if y <= 12 { return RUBY }
+    RED
+}
+
+// Paint and trim follow the local surface, including the flared fenders.
+fn finish(x: i32, y: i32, d: i32, skin: f64, top: f64, on_fender: bool) -> u32 {
+    let rise = top - y.to_f64()
+    if x >= 36 && x <= 76 && skin < 2.0 {
+        let scoop = x - (57 + (18 - y) * 2)
+        if y >= 10 && y <= 18 && scoop >= 0 && x <= 73 {
+            if scoop == 0 || y == 18 { return WINE }
+            if skin < 1.0 && x < 72 { return 0 }
+            if x >= 71 { return CARBON }
+            return BLACK
+        }
+        if x >= 58 && x <= 62 && y == 19 { return EDGE }
+        if (x == 39 - (y - 8) / 5 || x == 68 - (y - 8) / 3) && y >= 8 { return WINE }
+        if y == 8 && x >= 39 && x <= 68 { return WINE }
+    }
+    // Recessed headlamp pods with twin ice-white running lights.
+    if x <= 13 && d >= 11 + (x - 4) / 2 && d <= 20 && x >= 4 && rise <= 2.5 {
+        if (x == 5 || x == 8) && d < 20 { return 0xe1faff }
+        if d == 20 && x <= 8 { return 0xffac32 }
+        return if x == 6 { 0x628da9 } else { BLACK }
+    }
+    if rise < 1.0 {
+        if x >= 16 && x <= 27 && d >= 4 + (x - 16) / 4 && d <= 9 && x % 3 != 0 { return CARBON }
+        if x < 35 && d == 8 + x / 7 { return RUBY }
+        if x < 33 && d < 8 + x / 7 { return 0xf81d23 }
+        if x >= 86 && x <= 101 && d <= 12 && x % 3 != 0 { return BLACK }
+        if d >= 17 && d <= 19 && on_fender { return GLINT }
+        return SCARLET
+    }
+    if y <= 7 { return WINE }
+    if y <= 10 { return RUBY }
+    if x >= 7 && x <= 10 && y == 13 { return 0xff932d }
+    if x >= 102 && y == 14 { return 0xff4751 }
+    if skin < 1.5 && y == 17 { return SCARLET }
+    if x >= 40 && x < 69 && y < 10 + (x - 40) / 6 { return 0xcd0e22 }
+    RED
+}
+
+fn car(x: i32, y: i32, d: i32) -> u32 {
+    let dx = if x < 56 { x - 23 } else { x - 89 }
+    let dy = y - 11
+    let arch = dx * dx + dy * dy
+    if d >= 16 && arch <= 158 { return wheel(dx, dy, d) }
+    if y < 4 { return 0 }
+    let housing = mirror(x, y, d)
+    if housing != 0 { return housing }
+
+    let u = x.to_f64()
+    let v = y.to_f64()
+    let w = d.to_f64()
+    // Loft the deck along the spine, then lift each shoulder over its axle.
+    let bulge = crown(dx.to_f64(), 24.0)
+    let shoulder = crown(w - 18.0, 8.0)
+    let deck = 20.0 - 6.0 * square((33.0 - u).clamp(0.0, 33.0) / 33.0)
+        + 2.0 * crown(u - 86.0, 29.0)
+    let top = deck + shoulder * bulge * (26.6 - deck)
+        - 3.0 * square((w - 20.0).clamp(0.0, 6.0) / 5.0)
+    let width = 22.0 + 3.5 * bulge - square((v - 15.0) / 8.5)
+        - 2.0 * crown(u, 13.0)
+
+    if y >= 20 {
+        let canopy = cabin(u, v, w)
+        if canopy != 0 && (v > top || w < 17.0) { return canopy }
+        // Raised ducktail with a dark trailing edge.
+        let lip = 111 - d * d / 160
+        if d <= 22 && x <= lip && x >= lip - 6 && y <= 23 - (lip - x) / 2 {
+            return if y == 23 { CARBON } else { SCARLET }
+        }
+    }
+    if x < 10 {
+        if d > 22 || x < d * d / 100 { return 0 }
+        if x - d * d / 100 <= 3 && y <= 14 { return nose(x, y, d) }
+    }
+    if x >= 104 {
+        if y > 20 || d > 22 { return 0 }
+        return stern(x, y, d)
+    }
+    if v > top { return 0 }
+    if y <= 5 && x >= 36 && x <= 76 && d <= 23 {
+        return if y == 5 && d == 23 { RUBY } else { CARBON }
+    }
+    if w > width { return 0 }
+    if y <= 5 { return BLACK }
+    if d >= 21 && arch <= 187 { return if arch <= 168 { WINE } else { SCARLET } }
+
+    finish(x, y, d, width - w, top, bulge > 0.1)
+}
+
+fn write_grid() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(112 * 38 * 52 * 4)
+    for y in 0..38i32 {
+        for z in 0..52i32 {
+            let d = if z < 26 { 25 - z } else { z - 26 }
+            for x in 0..112i32 { out.push_u32_le(car(x, y, d)) }
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        write_grid()?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

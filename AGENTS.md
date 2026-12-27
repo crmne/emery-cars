@@ -5,10 +5,10 @@ apply unless a more specific instruction in this repository says otherwise.
 
 ## This repository
 
-A finished benchmark: 18 voxel sports cars, drawn by programs that AI agents
+A finished benchmark: 30 voxel sports cars, drawn by programs that AI agents
 wrote. [README.md](README.md) says how it was done.
 
-- **Never change the programs.** Everything in `emery/`, `rust/`, `ruby/` and
+- **Never change the programs.** Everything in `emery/`, `rust/`, `ruby/`, `rattle/`, `blood/` and
   `agents/` stays byte for byte what it was: the programs and pictures of the
   agents, the Rust that Emery made, the brief and the guide. Decline pull
   requests that improve a car.

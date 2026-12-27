@@ -1,0 +1,238 @@
+namespace car
+
+const CARBON: u32 = 0x141823
+const MESH: u32 = 0x080b12
+const SEAM: u32 = 0x650a19
+const RUBY: u32 = 0xa5071b
+const RED: u32 = 0xde1020
+const SCARLET: u32 = 0xf52129
+const GLEAM: u32 = 0xff5142
+
+fn sq(t: f64) -> f64 { t * t }
+fn unit(t: f64) -> f64 { t.clamp(0.0, 1.0) }
+fn swell(t: f64) -> f64 { sq(unit(1.0 - sq(t))) }
+
+// Five swept blades over a vented disc and a fixed gold caliper.
+fn wheel(dx: f64, dy: f64, r: f64, z: f64) -> u32 {
+    if z < 14.5 || z > 24.5 || r > 11.0 { return 0 }
+    let angle = dy.atan2(dx)
+    if r > 8.6 {
+        if r > 10.45 && z > 23.5 { return 0 }
+        if z < 24.0 {
+            if z == 17.5 || z == 21.5 || (angle * 36.0 + z).sin() > 0.65 { return 0x10121a }
+            return 0x20232b
+        }
+        if r > 9.9 { return 0x161923 }
+        if r < 9.2 { return 0x343641 }
+        return 0x252731
+    }
+    if r > 7.9 { return if dy > 0.0 { 0xf3f1e8 } else { 0x969da9 } }
+    if r < 2.2 {
+        if r < 1.0 { return 0xffb32c }
+        return 0x636b7b
+    }
+    let phase = (angle * 5.0 - r * 0.18).sin()
+    if phase > 0.49 { return if phase > 0.84 { 0xe7ebed } else { 0xb1bccc } }
+    if z > 23.5 { return 0 }
+    if dx > 3.0 && dy.abs() < 3.5 { return if dx > 5.0 { 0xffad25 } else { 0xc35512 } }
+    if r > 6.7 || phase > 0.24 { return CARBON }
+    if (angle * 18.0).cos() > 0.6 { return 0x292d38 }
+    0x393e4b
+}
+
+// Roof sections narrow toward the crown. Bow the two screens in plan.
+fn canopy(x: f64, y: f64, z: f64) -> u32 {
+    let h = y - 21.0
+    let bow = sq(z / 17.0)
+    let front = 31.0 + h * 1.27 + sq(h / 6.7) + 5.0 * bow
+    let back = 96.0 - h * 1.22 - sq(h / 5.6) - 6.0 * bow
+    let width = 19.8 - h * 0.32 - sq((x - 60.0) / 18.0)
+    let crown = 34.9 - 1.4 * bow - sq((x - 62.0) / 11.0)
+    if x < front || x > back || y > crown || z > width { return 0 }
+
+    let edge = width - z
+    let pillar = x - front
+    let quarter = back - x
+    if h >= 12.0 || (h >= 11.0 && pillar > 2.0 && quarter > 2.0) {
+        if edge < 1.6 { return GLEAM }
+        if edge < 3.2 { return RED }
+        return SCARLET
+    }
+    if edge < 2.5 && (pillar < 3.5 || quarter < 6.0) { return SCARLET }
+    if edge < 1.0 && (pillar < 5.0 || quarter < 7.5 || h < 2.0 || h > 9.0) { return CARBON }
+    if edge < 2.0 && (x == 65.0 || x == 66.0) { return MESH }
+    if edge < 2.0 && pillar > 3.5 && quarter > 6.0 {
+        if x + h > 61.0 && x + h < 65.0 { return 0x44637b }
+        if h > 7.0 { return 0x314b65 }
+        return 0x18283c
+    }
+    if edge < 3.0 || h < 1.0 { return CARBON }
+    let reflection = z + h * 0.65
+    if reflection > 14.0 && reflection < 17.5 { return 0x547992 }
+    if h > 8.5 { return 0x405e78 }
+    if h > 4.0 { return 0x2a415b }
+    0x192a40
+}
+
+fn mirror(x: f64, y: f64, z: f64) -> u32 {
+    if x >= 43.0 && x <= 45.0 && z >= 17.0 && z <= 22.0 && y >= 23.0 && y <= 24.0 { return CARBON }
+    if sq((x - 43.5) / 2.6) + sq((z - 23.0) / 3.4) > 1.0 { return 0 }
+    if y == 24.0 { return CARBON }
+    if y == 25.0 && x >= 45.0 { return 0x9cc5d6 }
+    if y == 25.0 { return RED }
+    if y == 26.0 && x > 42.0 { return GLEAM }
+    0
+}
+
+// Distances run inward from the rounded ends of the body.
+fn nose(depth: f64, y: f64, z: f64) -> u32 {
+    if y == 4.0 { return SCARLET }
+    if y <= 10.0 && y >= 5.0 {
+        let mouth = 14.0 - (y - 5.0) * 0.54
+        if z <= mouth || (z > 15.0 && z < 21.0 && y < 11.0) {
+            if depth < 3.5 { return 0 }
+            if z > 15.0 && (y == 6.0 || y == 8.0) { return 0x525662 }
+            if y == 10.0 || y == 5.0 { return CARBON }
+            return MESH
+        }
+    }
+    if y == 11.0 { return SCARLET }
+    RED
+}
+
+fn tail(depth: f64, y: f64, z: f64) -> u32 {
+    let pipe = sq(z - 15.0) + sq(y - 6.5)
+    if pipe < 4.8 { return if pipe < 2.0 { MESH } else { 0xbfc4cd } }
+    if y < 9.0 {
+        if depth < 1.0 && (z > 10.0 || z % 4.0 != 0.5) { return 0 }
+        if y < 6.0 && z % 4.0 == 0.5 { return 0x40404a }
+        return CARBON
+    }
+    if y >= 14.0 && y <= 18.0 && z < 22.0 {
+        if depth < 0.5 { return 0 }
+        if y == 17.0 && z < 21.0 { return 0xff5160 }
+        if z >= 9.0 && z < 21.0 && (z - y * 0.5) % 4.0 < 2.5 && y <= 16.0 {
+            return if y == 16.0 { 0xffad86 } else { 0xff1033 }
+        }
+        return MESH
+    }
+    if y == 9.0 { return RUBY }
+    RED
+}
+
+fn body(x: f64, y: f64, z: f64, arch: f64) -> u32 {
+    let front = x + 0.5 - 5.0 * sq(z / 23.0) - 3.0 * sq(unit((z - 18.0) / 5.0))
+    let rear = 111.5 - x - 4.0 * sq(z / 24.0)
+    if front < 0.0 || (front < 0.9 && y > 3.0) || rear < 0.0 || y < 3.0 { return 0 }
+    let fore = swell((x - 22.0) / 21.0)
+    let aft = swell((x - 88.0) / 23.0)
+    let shoulder = swell((z - 19.5) / 6.5)
+    let belt = 13.0 + 8.2 * (1.0 - sq(unit((39.0 - x) / 39.0)))
+        + 1.4 * unit((x - 59.0) / 27.0) - 2.5 * unit((x - 96.0) / 15.0)
+    let top = belt + shoulder * (1.4 + fore * 5.0 + aft * 2.6)
+        - 3.0 * sq(unit((z - 21.0) / 4.0))
+    let waist = swell((x - 57.0) / 21.0)
+    let width = 23.0 + 2.1 * fore + 2.6 * aft - waist * swell((y - 11.0) / 7.0) * 2.2
+        - 1.3 * sq(unit((9.0 - y) / 6.0)) - 2.3 * sq(unit((y - 18.0) / 7.0))
+    let inset = width - z
+    let skin = top - y
+    // Upturned trailing edge and carbon rocker extensions.
+    if rear < 3.0 && z < 22.0 && y >= 20.0 && y <= 22.0 { return if y == 22.0 { CARBON } else { SCARLET } }
+    if x > 32.0 && x < 78.0 && y <= 4.0 && z < 23.5 { return if y == 3.0 { CARBON } else { RUBY } }
+    if inset < 0.0 || skin < 0.0 { return 0 }
+    if y == 3.0 && rear > 5.0 { return CARBON }
+    if arch < 13.5 && inset < 2.0 { return if arch < 12.6 { RUBY } else { GLEAM } }
+
+    // Recessed lamp pods with two ice-blue blades.
+    if x < 17.0 && z > 11.0 && z < 22.0 && skin < 3.3 {
+        let sweep = x - 3.0 - (z - 12.0) * 0.68
+        if sweep >= 0.0 && sweep < 5.6 {
+            if z > 20.0 && sweep > 2.0 { return 0xff932d }
+            let blade = sweep >= 0.4 && sweep < 2.6
+            let tip = sweep >= 4.0 && sweep < 5.0 && z > 16.0
+            if blade || tip { return if skin < 1.0 { 0xf0ffff } else { 0xb7eaff } }
+            return 0x172236
+        }
+    }
+    if rear < 6.5 && z > 21.0 && y >= 15.0 && y <= 18.0 {
+        if y == 17.0 { return 0xff5151 }
+        return if y == 16.0 { 0x9b001c } else { CARBON }
+    }
+    if front < 6.0 && skin > 1.0 { return nose(front, y, z) }
+    if rear < 5.0 && skin > 1.0 { return tail(rear, y, z) }
+
+    if skin < 1.0 && z < 21.0 { return deck(x, z) }
+    if inset < 2.0 { return flank(x, y, waist) }
+    RED
+}
+
+fn deck(x: f64, z: f64) -> u32 {
+    if x >= 95.0 && x <= 102.0 && z < 13.0 && x % 3.0 != 1.0 { return CARBON }
+    if x < 37.0 {
+        let ridge = 6.0 + x * 0.21
+        if (z - ridge).abs() < 0.55 { return GLEAM }
+        if z > ridge && z < ridge + 1.5 { return RED }
+        if x >= 19.0 && x <= 27.0 && z >= 5.0 && z < 9.0 {
+            return if x % 3.0 == 0.0 { 0x4a3540 } else { CARBON }
+        }
+    }
+    if z >= 19.0 { GLEAM } else { SCARLET }
+}
+
+// The back edge of the door follows the rake of the intake.
+fn flank(x: f64, y: f64, waist: f64) -> u32 {
+    if x >= 35.0 && x <= 74.0 {
+        let cut = x + (y - 12.0) * 0.48
+        if cut >= 67.0 && y >= 8.0 && y <= 17.0 {
+            if cut < 68.3 { return GLEAM }
+            if y == 17.0 || x > 72.0 { return CARBON }
+            return MESH
+        }
+        if x >= 59.0 && x <= 63.0 && y == 17.0 { return 0x501424 }
+        let sill = y == 6.0 && x > 38.0 && cut < 65.0
+        if y >= 6.0 && (x == 38.0 || (cut >= 64.8 && cut < 65.8) || sill) { return SEAM }
+    }
+    if y == 18.0 && x > 28.0 && x < 82.0 { return GLEAM }
+    if y > 18.0 { return SCARLET }
+    if y <= 5.0 { return RUBY }
+    if y >= 12.0 && y <= 15.0 && x >= 35.0 && x <= 37.0 { return CARBON }
+    if y < 8.0 + waist * 5.0 { return if y == 7.0 { SCARLET } else { RUBY } }
+    RED
+}
+
+fn cell(x: f64, y: f64, z: f64) -> u32 {
+    let dx = if x < 55.0 { x - 22.0 } else { x - 88.0 }
+    let dy = y - 10.5
+    // Below the axle the wheel opening runs straight down to the sill.
+    let arch = dx.hypot(dy.clamp(0.0, 38.0))
+    if z >= 14.5 && arch < 12.0 { return wheel(dx, dy, dx.hypot(dy), z) }
+    if y > 21.0 {
+        let cap = mirror(x, y, z)
+        if cap != 0 { return cap }
+        let cabin = canopy(x, y, z)
+        if cabin != 0 { return cabin }
+    }
+    body(x, y, z, arch)
+}
+
+fn draw() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(112 * 38 * 52 * 4)
+    for y in 0..38 {
+        for z in 0..52 {
+            let lateral = (z.to_f64() - 25.5).abs()
+            for x in 0..112 {
+                out.push_u32_le(cell(x.to_f64(), y.to_f64(), lateral))
+            }
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        draw()?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

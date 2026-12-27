@@ -1,4 +1,4 @@
-"""Counts the tokens and lines of the 18 programs again and compares them with cars.csv.
+"""Counts the tokens and lines of the 30 programs again and compares them with cars.csv.
 
 It needs tiktoken: pip install tiktoken. Blank lines and lines that hold only a comment don't count.
 """
@@ -12,7 +12,7 @@ tokenizer = tiktoken.get_encoding("o200k_base")
 wrong = 0
 with open(here / "cars.csv", newline="") as table:
     for car in csv.DictReader(table):
-        comment = "//" if car["program"].endswith(".rs") else "#"
+        comment = "#" if car["program"].endswith((".ey", ".rb")) else "//"
         lines = [line for line in (here / car["program"]).read_text().splitlines()
                  if line.strip() and not line.lstrip().startswith(comment)]
         tokens = len(tokenizer.encode_ordinary("\n".join(lines)))

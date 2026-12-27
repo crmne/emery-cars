@@ -1,0 +1,290 @@
+namespace car
+
+const RUBY: u32 = 0xb00b21
+const RED: u32 = 0xe51624
+const FLARE: u32 = 0xff3935
+const GARNET: u32 = 0x740e20
+const INK: u32 = 0x0b101b
+const CARBON: u32 = 0x222936
+const SLATE: u32 = 0x414858
+const ICE: u32 = 0xeaffff
+
+fn square(n: f64) -> f64 { n * n }
+
+fn ramp(n: f64, start: f64, end: f64) -> f64 {
+    ((n - start) / (end - start)).clamp(0.0, 1.0)
+}
+
+// Longitudinal stations give the half beam, hood or deck height,
+// shoulder height and crown of the greenhouse.
+@derive(Copy)
+struct Station {
+    beam: f64
+    deck: f64
+    shoulder: f64
+    crown: f64
+}
+
+const LINES: [(f64, f64, f64, f64, f64); 16] = [
+    (0.0, 18.0, 14.0, 14.0, 0.0),
+    (5.0, 22.8, 15.6, 17.8, 0.0),
+    (13.0, 24.7, 17.3, 21.6, 0.0),
+    (23.0, 25.0, 19.0, 24.4, 17.0),
+    (31.0, 24.4, 20.0, 23.2, 20.6),
+    (40.0, 23.0, 20.6, 21.5, 27.1),
+    (50.0, 22.6, 21.0, 21.1, 33.0),
+    (56.0, 22.6, 21.0, 21.4, 34.6),
+    (66.0, 23.1, 21.5, 22.2, 34.3),
+    (73.0, 24.3, 22.0, 23.2, 32.8),
+    (82.0, 25.5, 22.5, 24.9, 29.0),
+    (89.0, 25.8, 22.7, 25.5, 25.6),
+    (97.0, 25.4, 22.3, 24.6, 22.2),
+    (104.0, 24.8, 22.1, 23.1, 0.0),
+    (109.0, 23.3, 23.2, 23.4, 0.0),
+    (111.0, 21.0, 23.5, 23.5, 0.0)
+]
+
+fn section(x: f64) -> Station {
+    for i in 1..16 {
+        let (b, w, h, s, c) = LINES[i]
+        if x <= b {
+            let (a, v, g, r, k) = LINES[i - 1]
+            let t = ramp(x, a, b)
+            return Station { beam: v + t * (w - v), deck: g + t * (h - g),
+                shoulder: r + t * (s - r), crown: k + t * (c - k) }
+        }
+    }
+    Station { beam: 0.0, deck: 0.0, shoulder: 0.0, crown: 0.0 }
+}
+
+// The wheel face is recessed behind the rounded sidewall.
+fn wheel(dx: f64, dy: f64, z: f64, radius: f64) -> u32 {
+    if z < 17.0 && radius < 3.0 { return CARBON }
+    if z < 17.0 || radius > 11.05 { return 0 }
+    if radius > 8.15 {
+        if z > 24.0 && radius > 10.25 { return 0 }
+        if z > 24.0 {
+            if radius > 9.7 { return 0x323441 }
+            if radius < 8.7 { return 0x252835 }
+            return 0x151723
+        }
+        if radius > 10.5 && (z == 19.5 || z == 22.5) { return INK }
+        return 0x20212b
+    }
+    if z > 23.0 { return 0 }
+    let warm = if dy > 0.0 { 0xffdc92u32 } else { 0xcf8844u32 }
+    if radius > 7.36 { return warm }
+    if radius < 0.8 { return 0xffebad }
+    if radius < 1.6 { return 0x332732 }
+    // Fold the circle into five sectors and measure across each spoke.
+    let sector = std.f64.PI * 2.0 / 5.0
+    let angle = (dx.atan2(dy) + sector * 0.5).rem_euclid(sector) - sector * 0.5
+    let across = radius * angle.sin().abs()
+    if across < 1.12 {
+        if across > 0.84 { return 0xb77936 }
+        return warm
+    }
+    if z > 22.0 { return 0 }
+    if dx > 3.0 && dx < 6.0 && dy.abs() < 2.5 { return RED }
+    if radius < 5.9 { return 0x303443 }
+    INK
+}
+
+fn glass(x: f64, y: f64, z: f64, roof: f64) -> u32 {
+    let edge = 20.8 - 0.39 * (y - 21.0) - 0.012 * square(y - 21.0)
+    if z > edge || y > roof - 0.006 * square(z) { return 0 }
+    let side = z > edge - 1.7
+    let front = 51.0 - 0.022 * square(z)
+    let back = 71.0 + 0.025 * square(z)
+    if side {
+        let post = 36.0 + (y - 21.0) * 1.42
+        if x < post && x > post - 3.8 { return RED }
+        if x >= post {
+            if x > 83.0 - (y - 21.0) * 1.15 || y > roof - 2.9 { return RED }
+            if y > roof - 3.8 || x < post + 1.2 || x == 65.0 || x == 66.0 { return INK }
+            let shine = x - y * 1.45
+            if shine > 14.0 && shine < 18.0 { return 0x476781 }
+            if y >= 28.0 { return 0x324f69 }
+            if y >= 25.0 { return 0x21384e }
+            return 0x121e30
+        }
+    }
+    if x < front {
+        if x > front - 1.3 || y <= 21.0 { return INK }
+        let line = x + z * 0.43
+        if line > 45.0 && line < 48.0 { return 0x6389a1 }
+        if y >= 29.0 { return 0x46667e }
+        if y >= 25.0 { return 0x2d475f }
+        return 0x18293d
+    }
+    if x > back && z < 13.5 - (x - 76.0) * 0.17 {
+        if x.to_i32() % 4 == 0 { return 0x364355 }
+        return 0x152536
+    }
+    if z > 13.0 { return FLARE }
+    if y > 32.0 { return 0xf62729 }
+    RED
+}
+
+fn front_fascia(y: f64, z: f64) -> u32 {
+    if y <= 5.0 { return CARBON }
+    if y == 6.0 { return RUBY }
+    let center = 12.8 - (y - 7.0) * 0.68
+    if y <= 12.0 && z < center {
+        if y == 7.0 || z > center - 1.0 { return CARBON }
+        if z.to_i32() % 3 == 0 { return 0x1b202b }
+        return INK
+    }
+    if y <= 12.0 && z > center + 2.5 && z < 21.0 {
+        if y == 8.0 || y == 10.0 { return SLATE }
+        return INK
+    }
+    if y == 13.0 && z > 10.0 { return FLARE }
+    RED
+}
+
+fn tail(y: f64, z: f64) -> u32 {
+    if y <= 9.0 || (y <= 11.0 && z < 11.0) {
+        if z.to_i32() % 5 == 2 { return SLATE }
+        return INK
+    }
+    if y >= 16.0 && y <= 20.0 {
+        if y == 19.0 || (y == 17.0 && z > 10.0 && z < 21.0) { return 0xff3026 }
+        if y == 18.0 && z > 19.0 { return 0xff8050 }
+        return INK
+    }
+    if y < 14.0 { return RUBY }
+    RED
+}
+
+fn flank(x: f64, y: f64, s: Station) -> u32 {
+    let sill = 7.0 + 0.21 * (x - 37.0)
+    if x > 36.0 && x < 76.0 {
+        let trailing = 67.0 + 0.35 * (y - 14.0)
+        if x > trailing && y > sill - 2.0 && y < 19.0 && x < 74.0 {
+            if x < trailing + 1.4 { return SLATE }
+            return INK
+        }
+        if y >= 9.0 && (x == 39.0 || (x - trailing + 2.0).abs() < 0.55) { return GARNET }
+        if x >= 60.0 && x <= 64.0 && y == 19.0 { return CARBON }
+        if y < sill && y >= sill - 1.3 { return FLARE }
+        if y < sill { return RUBY }
+    }
+    if y > s.shoulder - 3.0 { return FLARE }
+    if y < 9.0 { return GARNET }
+    if y < 14.0 { return RUBY }
+    RED
+}
+
+fn car_cell(x: f64, y: f64, z: f64, s: Station) -> u32 {
+    let dx = if x < 55.0 { x - 23.0 } else { x - 88.0 }
+    let dy = y - 10.5
+    let radius = (square(dx) + square(dy)).sqrt()
+    if z > 16.0 && dx.abs() < 12.2 && (dy < 0.0 || radius < 12.2) {
+        return wheel(dx, dy, z, radius)
+    }
+    if y < 4.0 { return 0 }
+
+    if x >= 39.0 && x <= 44.0 && z > 19.0 {
+        if y == 22.0 && z < 24.0 && x <= 42.0 { return CARBON }
+        if y >= 23.0 && y <= 25.0 && z >= 21.0 && x < 44.0 {
+            if y == 23.0 { return INK }
+            if x == 43.0 && z < 25.0 { return 0x92b5c5 }
+            if y == 25.0 {
+                if z > 25.0 || x == 39.0 { return 0 }
+                return FLARE
+            }
+            return RED
+        }
+    }
+
+    let rise = ramp(z, 8.0, s.beam - 4.0)
+    let top = s.deck + (s.shoulder - s.deck) * rise - 0.44 * square((z - s.beam + 4.0).clamp(0.0, 5.0))
+    let lip = x + 0.007 * square(z)
+    if z < 22.0 && lip >= 109.0 && lip <= 111.0 {
+        if y == 24.0 { return CARBON }
+        if y == 23.0 { return FLARE }
+    }
+    if y > top {
+        if y > 20.0 { return glass(x, y, z, s.crown) }
+        return 0
+    }
+
+    let arch = radius < 13.4 && (dy >= 0.0 || dx.abs() > 12.0)
+    let tuck = ramp(y, 17.0, 7.0) * ramp(y, 5.0, 8.0)
+    let width = s.beam - tuck * 1.8
+    if z > width && !arch && y > 5.0 { return 0 }
+    if z > s.beam + 0.5 { return 0 }
+    let nose = 0.014 * square(z) + 0.28 * (y - 10.0).abs()
+    let stern = 111.0 - 0.009 * square(z) - 0.25 * (17.0 - y).clamp(0.0, 15.0)
+    if y <= 5.0 {
+        if x < nose - 2.5 || x > stern + 1.0 { return 0 }
+        if y == 5.0 && x > 36.0 && x < 75.0 { return RUBY }
+        return CARBON
+    }
+    // Twin outlets on each side project past the diffuser.
+    if x >= 104.0 && x <= 108.0 {
+        let pipe = square((z - 15.5).abs() - 3.0) + square(y - 8.0)
+        if pipe <= 5.0 {
+            if pipe <= 2.0 { return INK }
+            if x < 108.0 { return CARBON }
+            if y >= 8.0 { return 0xadbac8 }
+            return 0x576275
+        }
+    }
+    if x < nose || x > stern { return 0 }
+    if y > 21.0 && x > stern - 3.0 {
+        if y >= 23.0 { return FLARE }
+        return RUBY
+    }
+    if x > stern - 3.0 { return tail(y, z) }
+
+    // Swept lamps wrap from the bumper onto the fender tops.
+    if z > 11.0 && z < 21.0 && x < 8.0 + (z - 11.0) * 0.8 && y >= top - 2.6 {
+        if y > top - 1.0 && x < nose + 1.6 { return ICE }
+        if z > 19.0 || y < top - 1.9 { return 0x9fe5ff }
+        return 0x172339
+    }
+    if x < nose + 2.0 { return front_fascia(y, z) }
+    if arch && z > width - 1.0 { return RUBY }
+    if z >= width - 1.5 { return flank(x, y, s) }
+    if x < 35.0 {
+        let ridge = 6.0 + x * 0.27
+        if (z - ridge).abs() < 0.8 { return FLARE }
+        if z > 3.0 + (x - 16.0) * 0.24 && z < ridge - 2.0 && x >= 16.0 && x <= 26.0 {
+            if x == 16.0 || x == 26.0 { return RUBY }
+            if x.to_i32() % 3 == 0 { return SLATE }
+            return INK
+        }
+    }
+    if x > 95.0 && x < 103.0 && z < 12.0 {
+        if x.to_i32() % 3 == 0 { return SLATE }
+        return INK
+    }
+    if z > s.beam - 5.0 || x > 106.0 { return FLARE }
+    RED
+}
+
+fn emit() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(112 * 38 * 52 * 4)
+    let sections = [section(x.to_f64()) for x in 0..112]
+    for y in 0..38 {
+        for z in 0..52 {
+            let offset = (z.to_f64() - 25.5).abs()
+            for x in 0..112 {
+                let position = x.to_f64()
+                out.push_u32_le(car_cell(position, y.to_f64(), offset, sections[x]))
+            }
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        emit()?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}
