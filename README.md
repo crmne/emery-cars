@@ -67,6 +67,6 @@ codex exec -m gpt-6.3-astra --effort medium --web-search disabled --no-subagents
 
 ## Credit
 
-The idea and the size of the grid come from [voxel-garage](https://github.com/bebuu-998/voxel-garage) and [the post about it](https://x.com/bebuu_ai/status/2136788412724081022). The brief was written for this benchmark, but its list of car parts follows the one in voxel-garage. Nothing else here is from there.
+The idea and the size of the grid come from [voxel-garage](https://github.com/bebuu-998/voxel-garage) and [the post about it](https://x.com/bebuu_ai/status/2136414631610773520). The brief was written for this benchmark, but its list of car parts follows the one in voxel-garage. Nothing else here is from there.
 
 [MIT license](LICENSE)
