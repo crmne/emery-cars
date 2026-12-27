@@ -1,2 +1,5 @@
 # The programs stay byte for byte what the agents wrote, on every system.
 * -text
+
+# GitHub does not know Emery yet, so it colors the programs as Ruby.
+*.ey linguist-language=Ruby
